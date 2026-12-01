@@ -1,0 +1,126 @@
+package cn.edu.sar.domain.followup;
+
+import cn.edu.sar.common.api.BusinessException;
+import cn.edu.sar.common.api.Versions;
+import cn.edu.sar.common.security.CurrentAccess;
+import cn.edu.sar.domain.access.AccessModels.Page;
+import cn.edu.sar.domain.followup.FollowUpModels.*;
+import cn.edu.sar.domain.operations.*;
+import cn.edu.sar.persistence.followup.FollowUpRepository;
+import java.time.*;
+import java.util.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 回访计划、反馈与核验（SAR-SYS-0033、0034）。计划在交接完成时由领养模块调用建立。 */
+@Service
+public class VisitService {
+    public static final int[] OFFSETS = {7, 30, 90};
+    private final FollowUpRepository repo;
+    private final Clock clock;
+    private final CurrentAccess access;
+    private final AuditWriter audits;
+    private final OutboxService events;
+    public VisitService(FollowUpRepository repo, Clock clock, CurrentAccess access, AuditWriter audits, OutboxService events) {
+        this.repo = repo; this.clock = clock; this.access = access; this.audits = audits; this.events = events;
+    }
+    /** 交接成功后调用；重复触发只返回既有三条计划。reviewerId 为空表示由领养管理员执行。 */
+    @Transactional
+    public VisitPlan createVisits(long adoptionId, Instant effectiveAt, Long reviewerId) {
+        if (adoptionId <= 0) throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", "领养编号无效");
+        Instant base = effectiveAt == null ? clock.instant() : effectiveAt;
+        var ids = new ArrayList<Long>(OFFSETS.length);
+        int created = 0;
+        for (int i = 0; i < OFFSETS.length; i++) {
+            int sequence = i + 1;
+            boolean exists = repo.visitBySequence(adoptionId, sequence, false) != null;
+            ids.add(repo.ensureVisit(adoptionId, sequence, base.plus(Duration.ofDays(OFFSETS[i])), reviewerId));
+            if (!exists) created++;
+        }
+        return new VisitPlan(List.copyOf(ids), created);
+    }
+    /** 分钟扫描：到应访日提醒一次，逾期后提醒并把计划标为逾期；重放不会重复投递。 */
+    @Transactional
+    public int remindVisits(Instant now) {
+        int queued = 0;
+        for (Visit visit : repo.dueVisits(now)) {
+            if (visit.reviewerId() == null) continue;
+            boolean overdue = now.isAfter(visit.dueAt().plus(Duration.ofDays(3)));
+            if (overdue && !visit.overdue()) repo.updateVisit(visit.id(), visit.state(), true, visit.cancelReason());
+            String key = "VISIT:" + visit.id() + (overdue ? ":OVERDUE" : ":DUE:" + day(visit.dueAt()));
+            events.append(key, "VISIT_REMINDER", "VISIT", visit.id(), Map.of(
+                "visitId", Long.toString(visit.id()), "recipientId", Long.toString(visit.reviewerId()),
+                "status", overdue ? "OVERDUE" : "DUE"));
+            queued++;
+        }
+        return queued;
+    }
+    @Transactional
+    public VisitDetail feedback(long actor, long visitId, String detail, List<Long> attachments, long expectedVersion, String requestId) {
+        Visit visit = required(repo.visit(visitId, true));
+        if (!Objects.equals(visit.reviewerId(), actor)) throw new BusinessException(HttpStatus.FORBIDDEN, "NOT_VISITOR", "只有被指定的回访人可以提交反馈");
+        if (!Set.of("PLANNED", "NEEDS_SUPPLEMENT").contains(visit.state())) throw new BusinessException(HttpStatus.CONFLICT, "VISIT_STATE", "该回访当前不接受新的反馈，请刷新查看");
+        Versions.require(expectedVersion, visit.version());
+        Feedback previous = repo.latestFeedback(visitId);
+        long feedbackId = repo.insertFeedback(visitId, actor, detail, attachments, previous == null ? null : previous.id(), clock.instant());
+        repo.updateVisit(visitId, "SUBMITTED", visit.overdue(), visit.cancelReason());
+        audits.append(new AuditWriter.Change(actor, "FOLLOWUP", "VISIT", visitId, "VISIT_FEEDBACK_SUBMITTED", visit.state(), "SUBMITTED", detail, requestId));
+        events.append("VISIT:" + visitId + ":FEEDBACK:" + feedbackId, "VISIT_FEEDBACK_SUBMITTED", "VISIT", visitId, Map.of(
+            "visitId", Long.toString(visitId), "feedbackId", Long.toString(feedbackId)));
+        return detail(actor, visitId);
+    }
+    @Transactional
+    public VisitDetail review(long actor, long visitId, String decision, String opinion, long expectedVersion, String requestId) {
+        access.requireRole(actor, "ADOPTION_ADMIN");
+        Visit visit = required(repo.visit(visitId, true));
+        if (!visit.state().equals("SUBMITTED")) throw new BusinessException(HttpStatus.CONFLICT, "VISIT_STATE", "该回访不在待核验状态，请刷新查看");
+        Versions.require(expectedVersion, visit.version());
+        Feedback latest = repo.latestFeedback(visitId);
+        if (latest == null) throw new BusinessException(HttpStatus.CONFLICT, "VISIT_FEEDBACK_MISSING", "回访人尚未提交反馈");
+        repo.reviewFeedback(latest.id(), decision, opinion);
+        String next = decision.equals("COMPLETED") ? "COMPLETED" : "NEEDS_SUPPLEMENT";
+        repo.updateVisit(visitId, next, visit.overdue(), visit.cancelReason());
+        audits.append(new AuditWriter.Change(actor, "FOLLOWUP", "VISIT", visitId, "VISIT_REVIEWED", "SUBMITTED", next, opinion, requestId));
+        events.append("VISIT:" + visitId + ":REVIEW:" + latest.id(), "VISIT_REVIEWED", "VISIT", visitId, Map.of(
+            "visitId", Long.toString(visitId), "feedbackId", Long.toString(latest.id()), "decision", next));
+        return detail(actor, visitId);
+    }
+    /** 当前用户在办的回访数，用于工作台摘要。 */
+    public long countPending(long actor) { return repo.countOpenVisitsOfReviewer(actor); }
+    public VisitDetail detail(long actor, long visitId) {
+        Visit visit = repo.visit(visitId, false);
+        if (visit == null) throw new BusinessException(HttpStatus.NOT_FOUND, "VISIT_NOT_FOUND", "回访计划不存在");
+        if (!mayRead(actor, visit)) throw new BusinessException(HttpStatus.FORBIDDEN, "OBJECT_FORBIDDEN", "无权查看此回访");
+        return new VisitDetail(visit, repo.feedbacks(visitId));
+    }
+    public Page<Visit> list(long actor, boolean mine, Long adoptionId, String state, int page, int size) {
+        Long reviewer = null;
+        if (mine) reviewer = actor;
+        else if (!access.load(actor).roles().contains("ADOPTION_ADMIN") && !access.load(actor).roles().contains("SYSTEM_ADMIN"))
+            throw new BusinessException(HttpStatus.FORBIDDEN, "OBJECT_FORBIDDEN", "只有领养管理员可以查看全部回访");
+        return new Page<>(repo.visits(reviewer, adoptionId, state, (page - 1) * size, size), repo.countVisits(reviewer, adoptionId, state), page, size);
+    }
+    public boolean mayRead(long actor, Visit visit) {
+        if (Objects.equals(visit.reviewerId(), actor)) return true;
+        var roles = access.load(actor).roles();
+        return roles.contains("ADOPTION_ADMIN") || roles.contains("SYSTEM_ADMIN");
+    }
+    /** 幂等重放时复查：只有被指定的回访人才能提交反馈。 */
+    public void assertCanFeedback(long actor, long visitId) {
+        Visit visit = required(repo.visit(visitId, false));
+        if (!Objects.equals(visit.reviewerId(), actor))
+            throw new BusinessException(HttpStatus.FORBIDDEN, "NOT_VISITOR", "只有被指定的回访人可以提交反馈");
+    }
+    /** 幂等重放时复查：核验只属于领养管理员。 */
+    public void assertCanReview(long actor) { access.requireRole(actor, "ADOPTION_ADMIN"); }
+    /** 供对象权限策略复用，不改变当前登录身份。 */
+    public Visit find(long visitId) { return repo.visit(visitId, false); }
+    private static Visit required(Visit visit) {
+        if (visit == null) throw new BusinessException(HttpStatus.NOT_FOUND, "VISIT_NOT_FOUND", "回访计划不存在");
+        return visit;
+    }
+    private static String day(Instant value) {
+        return LocalDate.ofInstant(value, ZoneOffset.UTC).toString().replace("-", "");
+    }
+}

@@ -1,0 +1,84 @@
+package cn.edu.sar.domain.followup;
+
+import cn.edu.sar.common.api.BusinessException;
+import cn.edu.sar.common.api.Versions;
+import cn.edu.sar.common.security.CurrentAccess;
+import cn.edu.sar.domain.access.AccessModels.Account;
+import cn.edu.sar.domain.followup.FollowUpModels.*;
+import cn.edu.sar.domain.operations.*;
+import cn.edu.sar.persistence.access.AccessRepository;
+import cn.edu.sar.persistence.followup.FollowUpRepository;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/** 信用事件与资格决定、复核（SAR-SYS-0035）。同一核实事实只登记一次，第二次限制转人工复核。 */
+@Service
+public class CreditService {
+    private final FollowUpRepository repo;
+    private final AccessRepository accounts;
+    private final CurrentAccess access;
+    private final Clock clock;
+    private final AuditWriter audits;
+    private final OutboxService events;
+    public CreditService(FollowUpRepository repo, AccessRepository accounts, CurrentAccess access, Clock clock,
+                         AuditWriter audits, OutboxService events) {
+        this.repo = repo; this.accounts = accounts; this.access = access; this.clock = clock; this.audits = audits; this.events = events;
+    }
+    @Transactional
+    public CreditDecision decide(long actor, long userId, long animalId, long adoptionId, String sourceType, long sourceId,
+                                 String basis, String decision, long expectedVersion, String requestId) {
+        access.requireRole(actor, "ADOPTION_ADMIN");
+        Account user = accounts.find(userId, false);
+        if (user == null) throw new BusinessException(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND", "账户不存在");
+        Versions.require(expectedVersion, user.version());
+        if (!Set.of("LIMITED", "CLEARED").contains(decision)) throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", "决定只能是限制或解除");
+        Instant now = clock.instant();
+        long eventId = repo.ensureCreditEvent(userId, animalId, adoptionId, sourceType, sourceId, basis, now);
+        var existing = repo.decisions(eventId);
+        for (CreditDecision prior : existing) {
+            if (prior.parentId() == null && prior.state().equals(decision)) return decorated(prior);
+            if (prior.parentId() == null && decision.equals("LIMITED") && prior.state().equals("REVIEW"))
+                throw new BusinessException(HttpStatus.CONFLICT, "DECISION_PENDING_REVIEW", "该事实的限制决定正在人工复核");
+        }
+        boolean second = decision.equals("LIMITED") && repo.countLimited(userId) >= 1;
+        String state = second ? "REVIEW" : decision;
+        long id = repo.insertDecision(eventId, userId, actor, null, state, basis, now);
+        audits.append(new AuditWriter.Change(actor, "FOLLOWUP", "USER", userId, "CREDIT_DECISION_" + state, "NONE", state, basis, requestId));
+        events.append("CREDIT:" + id + ":" + state, "CREDIT_DECISION", "USER", userId, Map.of(
+            "decisionId", Long.toString(id), "eventId", Long.toString(eventId), "userId", Long.toString(userId), "decision", state));
+        return decorated(repo.decision(id, false));
+    }
+    @Transactional
+    public CreditDecision reviewDecision(long actor, long decisionId, String state, String reason, long expectedVersion, String requestId) {
+        access.requireRole(actor, "ADOPTION_ADMIN");
+        CreditDecision parent = repo.decision(decisionId, true);
+        if (parent == null) throw new BusinessException(HttpStatus.NOT_FOUND, "DECISION_NOT_FOUND", "决定不存在");
+        if (!parent.state().equals("REVIEW")) throw new BusinessException(HttpStatus.CONFLICT, "DECISION_STATE", "该决定不在待复核状态");
+        Account user = accounts.find(parent.userId(), true);
+        if (user == null) throw new BusinessException(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND", "账户不存在");
+        Versions.require(expectedVersion, user.version());
+        if (!Set.of("LIMITED", "CLEARED").contains(state)) throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", "复核结论只能是维持限制或解除");
+        long id = repo.insertDecision(parent.eventId(), parent.userId(), actor, parent.id(), state, reason, clock.instant());
+        audits.append(new AuditWriter.Change(actor, "FOLLOWUP", "USER", parent.userId(), "CREDIT_REVIEWED", "REVIEW", state, reason, requestId));
+        events.append("CREDIT:" + id + ":" + state, "CREDIT_DECISION", "USER", parent.userId(), Map.of(
+            "decisionId", Long.toString(id), "eventId", Long.toString(parent.eventId()), "userId", Long.toString(parent.userId()), "decision", state));
+        return decorated(repo.decision(id, false));
+    }
+    /** 幂等重放时复查：信用决定只属于领养管理员。 */
+    public void assertCanDecide(long actor) { access.requireRole(actor, "ADOPTION_ADMIN"); }
+    public List<CreditDecision> ofUser(long actor, long userId) {
+        var roles = access.load(actor).roles();
+        if (actor != userId && !roles.contains("ADOPTION_ADMIN") && !roles.contains("SYSTEM_ADMIN"))
+            throw new BusinessException(HttpStatus.FORBIDDEN, "OBJECT_FORBIDDEN", "无权查看他人的信用记录");
+        return repo.decisionsOfUser(userId, 50).stream().map(CreditService::decorated).toList();
+    }
+    private static CreditDecision decorated(CreditDecision value) {
+        if (value == null) return null;
+        return new CreditDecision(value.id(), value.eventId(), value.userId(), value.actorId(), value.parentId(), value.state(),
+            value.reason(), value.createdAt(), value.state().equals("REVIEW"));
+    }
+}
