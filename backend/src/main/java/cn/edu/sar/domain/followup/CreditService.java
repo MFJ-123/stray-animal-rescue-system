@@ -54,6 +54,25 @@ public class CreditService {
     }
     @Transactional
     public CreditDecision reviewDecision(long actor, long decisionId, String state, String reason, long expectedVersion, String requestId) {
+        String target = state == null || state.isBlank() ? "REVIEW" : state;
+        if (!Set.of("REVIEW", "LIMITED", "CLEARED").contains(target))
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", "复核结论只能是待复核、维持限制或解除");
+        if (target.equals("REVIEW")) {
+            CreditDecision limited = repo.decision(decisionId, true);
+            if (limited == null) throw new BusinessException(HttpStatus.NOT_FOUND, "DECISION_NOT_FOUND", "决定不存在");
+            assertCanReview(actor, decisionId);
+            if (!limited.state().equals("LIMITED"))
+                throw new BusinessException(HttpStatus.CONFLICT, "DECISION_STATE", "只能对已限制的决定申请复核");
+            boolean pending = repo.decisions(limited.eventId()).stream()
+                .anyMatch(value -> value.parentId() != null && value.parentId() == limited.id() && value.state().equals("REVIEW"));
+            if (pending) throw new BusinessException(HttpStatus.CONFLICT, "REVIEW_PENDING", "该决定已有待处理复核");
+            long reviewId = repo.insertDecision(limited.eventId(), limited.userId(), actor, limited.id(), "REVIEW", reason, clock.instant());
+            audits.append(new AuditWriter.Change(actor, "FOLLOWUP", "USER", limited.userId(), "CREDIT_REVIEW_REQUESTED", "LIMITED", "REVIEW", reason, requestId));
+            events.append("CREDIT:" + reviewId + ":REVIEW", "CREDIT_DECISION", "USER", limited.userId(), Map.of(
+                "decisionId", Long.toString(reviewId), "eventId", Long.toString(limited.eventId()),
+                "userId", Long.toString(limited.userId()), "decision", "REVIEW"));
+            return decorated(repo.decision(reviewId, false));
+        }
         access.requireRole(actor, "ADOPTION_ADMIN");
         CreditDecision parent = repo.decision(decisionId, true);
         if (parent == null) throw new BusinessException(HttpStatus.NOT_FOUND, "DECISION_NOT_FOUND", "决定不存在");
@@ -61,12 +80,18 @@ public class CreditService {
         Account user = accounts.find(parent.userId(), true);
         if (user == null) throw new BusinessException(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND", "账户不存在");
         Versions.require(expectedVersion, user.version());
-        if (!Set.of("LIMITED", "CLEARED").contains(state)) throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", "复核结论只能是维持限制或解除");
-        long id = repo.insertDecision(parent.eventId(), parent.userId(), actor, parent.id(), state, reason, clock.instant());
-        audits.append(new AuditWriter.Change(actor, "FOLLOWUP", "USER", parent.userId(), "CREDIT_REVIEWED", "REVIEW", state, reason, requestId));
-        events.append("CREDIT:" + id + ":" + state, "CREDIT_DECISION", "USER", parent.userId(), Map.of(
-            "decisionId", Long.toString(id), "eventId", Long.toString(parent.eventId()), "userId", Long.toString(parent.userId()), "decision", state));
+        long id = repo.insertDecision(parent.eventId(), parent.userId(), actor, parent.id(), target, reason, clock.instant());
+        audits.append(new AuditWriter.Change(actor, "FOLLOWUP", "USER", parent.userId(), "CREDIT_REVIEWED", "REVIEW", target, reason, requestId));
+        events.append("CREDIT:" + id + ":" + target, "CREDIT_DECISION", "USER", parent.userId(), Map.of(
+            "decisionId", Long.toString(id), "eventId", Long.toString(parent.eventId()), "userId", Long.toString(parent.userId()), "decision", target));
         return decorated(repo.decision(id, false));
+    }
+    /** 复核申请的办理身份：本人或被授权的领养管理员。 */
+    public void assertCanReview(long actor, long decisionId) {
+        CreditDecision parent = repo.decision(decisionId, false);
+        if (parent == null) throw new BusinessException(HttpStatus.NOT_FOUND, "DECISION_NOT_FOUND", "决定不存在");
+        if (parent.userId() == actor) return;
+        access.requireRole(actor, "ADOPTION_ADMIN");
     }
     /** 幂等重放时复查：信用决定只属于领养管理员。 */
     public void assertCanDecide(long actor) { access.requireRole(actor, "ADOPTION_ADMIN"); }

@@ -17,7 +17,7 @@ public class MessageService {
     private final Clock clock;
     public MessageService(FollowUpRepository repo, Clock clock) { this.repo = repo; this.clock = clock; }
     public record Notice(long id, String eventKey, String summary, boolean read, java.time.Instant createdAt) {}
-    public record Inbox(List<Notice> items, long total, long unread, int page, int pageSize) {}
+    public record Inbox(List<Notice> items, long total, long unreadCount, int page, int pageSize) {}
 
     /** 只允许在已有事务里调用：消息与产生它的业务事实同生共死。 */
     @Transactional(propagation = Propagation.MANDATORY)

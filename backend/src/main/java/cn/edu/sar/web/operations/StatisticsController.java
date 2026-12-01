@@ -16,14 +16,14 @@ import org.springframework.web.bind.annotation.*;
 public class StatisticsController {
     private final StatisticsService statistics;
     public StatisticsController(StatisticsService statistics) { this.statistics = statistics; }
-    @GetMapping({"/reports/summary", "/statistics/summary"})
+    @GetMapping("/reports/summary")
     public Object summary(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
                           @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
                           @RequestParam(defaultValue = "FOLLOWUP") String dimension,
                           @RequestParam(required = false) String region, HttpServletRequest request) {
         return ApiResponse.success(statistics.summary(from, to, dimension, region), request);
     }
-    @GetMapping({"/reports/export", "/statistics/export"})
+    @GetMapping("/reports/export")
     public ResponseEntity<byte[]> export(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
                                          @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
                                          @RequestParam(defaultValue = "FOLLOWUP") String dimension,

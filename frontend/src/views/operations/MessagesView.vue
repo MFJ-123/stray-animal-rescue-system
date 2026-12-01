@@ -21,7 +21,7 @@ onMounted(() => action(async () => { await refreshMe(); await load() }))
   <section class="page-heading"><div><p class="eyebrow">消息与运营</p><h1>站内消息</h1><p class="lead">业务事件按收件人与事件键各投递一条；重复投递复用原消息。</p></div></section>
   <p v-if="error" class="error-message" role="alert">{{ error }}</p><p v-if="notice" class="success-message" role="status">{{ notice }}</p>
   <section v-if="inbox" class="form-panel">
-    <h2>消息列表 <span class="module-state">未读 {{ inbox.unread }} / 共 {{ inbox.total }}</span></h2>
+    <h2>消息列表 <span class="module-state">未读 {{ inbox.unreadCount }} / 共 {{ inbox.total }}</span></h2>
     <form class="audit-filters" @submit.prevent="search">
       <label>阅读状态<select v-model="read" @change="search"><option value="">全部</option><option value="false">未读</option><option value="true">已读</option></select></label>
       <button class="secondary-button" :disabled="busy" type="button" @click="all">全部标记已读</button>

@@ -61,13 +61,15 @@ public class ReturnService {
         adoptionFacts().end(currentCase.adoptionId(), "RETURN", id);
         Instant now = clock.instant();
         repo.receiveReturn(id, receiverId, now);
-        for (Visit open : repo.openVisits(currentCase.adoptionId())) repo.updateVisit(open.id(), "CANCELLED", open.overdue(), "退养接回");
+        var open = repo.openVisits(currentCase.adoptionId());
+        for (Visit visit : open) repo.updateVisit(visit.id(), "CANCELLED", visit.overdue(), "退养接回");
+        String unresolvedVisits = open.isEmpty() ? "NONE" : "CANCELLED";
         audits.append(new AuditWriter.Change(actor, "FOLLOWUP", "RETURN_CASE", id, "RETURN_RECEIVED", "PENDING", "RECEIVED", basis, requestId));
         var event = events.append("RETURN:" + id + ":RECEIVED", "RETURN_RECEIVED", "RETURN_CASE", id, Map.of(
             "returnId", Long.toString(id), "adoptionId", Long.toString(currentCase.adoptionId()),
             "receiverId", Long.toString(receiverId)));
         messages.deliver(event.eventKey(), adoption.userId(), "退养已办理接回，领养关系于本次接回时结束");
-        return new ReturnReceipt(id, currentCase.adoptionId(), receiverId, now);
+        return new ReturnReceipt(id, currentCase.adoptionId(), receiverId, now, unresolvedVisits);
     }
     public Page<ReturnCase> list(long actor, String state, int page, int size) {
         var roles = current.load(actor).roles();

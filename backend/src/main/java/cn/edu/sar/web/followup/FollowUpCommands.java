@@ -18,13 +18,16 @@ public final class FollowUpCommands {
     public record ReviewRequest(@NotBlank @Pattern(regexp = "COMPLETED|NEEDS_SUPPLEMENT") String decision,
                                 @Size(max = 500) String opinion, @PositiveOrZero long expectedVersion,
                                 @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{8,64}") String requestKey) {}
-    public record CreditRequest(@Positive long userId, @Positive long animalId, @PositiveOrZero long adoptionId,
-                                @NotBlank @Pattern(regexp = "[A-Z][A-Z0-9_]{0,31}") String sourceType,
+    /** SAR-SYS-0035 作出资格决定：文档请求字段为 userId、animalId、sourceId、basis、decision、expectedVersion。 */
+    public record CreditRequest(@Positive long userId, @Positive long animalId,
+                                @PositiveOrZero long adoptionId,
+                                @Pattern(regexp = "|[A-Z][A-Z0-9_]{0,31}") String sourceType,
                                 @Positive long sourceId, @NotBlank @Size(max = 500) String basis,
                                 @NotBlank @Pattern(regexp = "LIMITED|CLEARED") String decision,
                                 @PositiveOrZero long expectedVersion,
                                 @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{8,64}") String requestKey) {}
-    public record CreditReviewRequest(@NotBlank @Pattern(regexp = "LIMITED|CLEARED") String state,
+    /** SAR-SYS-0035 复核：文档请求字段为 reason、expectedVersion；state 省略表示本人申请复核。 */
+    public record CreditReviewRequest(@Pattern(regexp = "|REVIEW|LIMITED|CLEARED") String state,
                                       @NotBlank @Size(max = 500) String reason, @PositiveOrZero long expectedVersion,
                                       @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{8,64}") String requestKey) {}
 }

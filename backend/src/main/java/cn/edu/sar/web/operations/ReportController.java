@@ -19,7 +19,7 @@ public class ReportController {
                          @NotBlank @Pattern(regexp = "SPAM|ABUSE|PRIVACY|FALSE|OTHER") String kind,
                          @NotBlank @Size(max = 500) String detail,
                          @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{8,64}") String requestKey) {}
-    public record Resolve(@NotBlank @Pattern(regexp = "KEEP|HIDE") String resolution, @NotBlank @Size(max = 500) String reason,
+    public record Resolve(@NotBlank @Pattern(regexp = "KEEP|HIDE") String decision, @NotBlank @Size(max = 500) String reason,
                           @PositiveOrZero long expectedVersion,
                           @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{8,64}") String requestKey) {}
     private final ReportService reports;
@@ -56,7 +56,7 @@ public class ReportController {
         long actor = actor(request);
         var result = commands.execute(actor, "OPERATIONS.REPORT_RESOLVE.V1", input.requestKey(), input, cn.edu.sar.persistence.followup.FollowUpRepository.Report.class,
             () -> objects.require(actor, "REPORT", Long.toString(id), "MANAGE"),
-            () -> reports.resolve(actor, id, input.resolution(), input.reason(), input.expectedVersion(), RequestIdFilter.get(request)));
+            () -> reports.resolve(actor, id, input.decision(), input.reason(), input.expectedVersion(), RequestIdFilter.get(request)));
         return ApiResponse.success(result, request);
     }
 }

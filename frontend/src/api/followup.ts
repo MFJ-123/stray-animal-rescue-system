@@ -7,7 +7,7 @@ export interface Visit { id: string; adoptionId: string; sequenceNo: number; due
 export interface Feedback { id: string; visitId: string; authorId: string; detail: string; decision: string; opinion: string; attachmentIds: string; replacesId: string | null; submittedAt: string }
 export interface VisitDetail { visit: Visit; feedbacks: Feedback[] }
 export interface ReturnCase { id: string; adoptionId: string; reason: string; state: string; receiverId: string | null; receivedAt: string | null; version: number }
-export interface ReturnReceipt { returnId: string; adoptionId: string; receiverId: string; receivedAt: string }
+export interface ReturnReceipt { returnId: string; adoptionId: string; receiverId: string; receivedAt: string; unresolvedVisits: string }
 export interface HistoryEntry { adoptionId: string; animalId: string; animalName: string; adopterNickname: string | null; effectiveAt: string; endedAt: string | null; endReason: string | null }
 export interface CreditDecision { id: string; eventId: string; userId: string; actorId: string; parentId: string | null; state: string; reason: string; createdAt: string; reviewRequired: boolean }
 export interface FollowUpSummary { pendingVisits: number; unreadMessages: number; openReturns: number }
@@ -50,5 +50,5 @@ export const receiveCommand = (id: string, receiverId: number, basis: string, ve
   versionedCommand<ReturnReceipt>(`/returns/${id}/receive`, { receiverId, basis }, version)
 export const creditCommand = (userId: number, animalId: number, adoptionId: number, sourceType: string, sourceId: number, basis: string, decision: 'LIMITED' | 'CLEARED', version: number) =>
   versionedCommand<CreditDecision>('/credit-decisions', { userId, animalId, adoptionId, sourceType, sourceId, basis, decision }, version)
-export const creditReviewCommand = (id: string, state: 'LIMITED' | 'CLEARED', reason: string, version: number) =>
+export const creditReviewCommand = (id: string, state: 'REVIEW' | 'LIMITED' | 'CLEARED', reason: string, version: number) =>
   versionedCommand<CreditDecision>(`/credit-decisions/${id}/reviews`, { state, reason }, version)

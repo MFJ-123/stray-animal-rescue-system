@@ -6,6 +6,7 @@ import cn.edu.sar.common.security.ObjectAuthorization;
 import cn.edu.sar.common.web.AccessInterceptor;
 import cn.edu.sar.common.web.RequestIdFilter;
 import cn.edu.sar.domain.followup.*;
+import cn.edu.sar.domain.operations.MessageService;
 import cn.edu.sar.domain.followup.FollowUpModels.*;
 import cn.edu.sar.web.followup.FollowUpCommands.*;
 import jakarta.servlet.http.HttpServletRequest;
@@ -25,10 +26,11 @@ public class FollowUpController {
     private final CreditService creditService;
     private final IdempotencyService commands;
     private final ObjectAuthorization objects;
+    private final MessageService messages;
     public FollowUpController(VisitService visitService, ReturnService returnService, CreditService creditService,
-                              IdempotencyService commands, ObjectAuthorization objects) {
+                              IdempotencyService commands, ObjectAuthorization objects, MessageService messages) {
         this.visitService = visitService; this.returnService = returnService; this.creditService = creditService;
-        this.commands = commands; this.objects = objects;
+        this.commands = commands; this.objects = objects; this.messages = messages;
     }
     private long actor(HttpServletRequest request) { return AccessInterceptor.current(request).id(); }
     private Object ok(Object data, HttpServletRequest request) { return ApiResponse.success(data, request); }
@@ -96,9 +98,10 @@ public class FollowUpController {
     @PostMapping("/credit-decisions")
     public Object decide(@RequestBody @Valid CreditRequest input, HttpServletRequest request) {
         long actor = actor(request);
+        String sourceType = input.sourceType() == null || input.sourceType().isBlank() ? "MANUAL" : input.sourceType();
         var result = commands.execute(actor, "FOLLOWUP.CREDIT_DECIDE.V1", input.requestKey(), input, CreditDecision.class,
             () -> creditService.assertCanDecide(actor),
-            () -> creditService.decide(actor, input.userId(), input.animalId(), input.adoptionId(), input.sourceType(),
+            () -> creditService.decide(actor, input.userId(), input.animalId(), input.adoptionId(), sourceType,
                 input.sourceId(), input.basis(), input.decision(), input.expectedVersion(), RequestIdFilter.get(request)));
         return ok(result, request);
     }
@@ -106,7 +109,7 @@ public class FollowUpController {
     public Object reviewDecision(@PathVariable @Positive long id, @RequestBody @Valid CreditReviewRequest input, HttpServletRequest request) {
         long actor = actor(request);
         var result = commands.execute(actor, "FOLLOWUP.CREDIT_REVIEW.V1", input.requestKey(), input, CreditDecision.class,
-            () -> creditService.assertCanDecide(actor),
+            () -> creditService.assertCanReview(actor, id),
             () -> creditService.reviewDecision(actor, id, input.state(), input.reason(), input.expectedVersion(), RequestIdFilter.get(request)));
         return ok(result, request);
     }
@@ -118,7 +121,8 @@ public class FollowUpController {
     @GetMapping("/followup/summary")
     public Object summary(HttpServletRequest request) {
         long actor = actor(request);
-        return ok(Map.of("pendingVisits", visitService.countPending(actor), "unreadMessages", 0,
+        return ok(Map.of("pendingVisits", visitService.countPending(actor),
+            "unreadMessages", messages.inbox(actor, null, 1, 1).unreadCount(),
             "openReturns", returnService.countOpen(actor)), request);
     }
 }

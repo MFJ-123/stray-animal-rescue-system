@@ -15,7 +15,9 @@ public final class FollowUpModels {
     public record VisitPlan(List<Long> visitIds, int created) {}
     public record ReturnCase(long id, long adoptionId, String reason, String state, Long receiverId,
                              Instant receivedAt, long version) {}
-    public record ReturnReceipt(long returnId, long adoptionId, long receiverId, Instant receivedAt) {}
+    /** 确认接回的返回：领养结束时刻、当前责任人、未结回访状态（SAR-SYS-0031 返回定义）。 */
+    public record ReturnReceipt(long returnId, long adoptionId, long receiverId, Instant receivedAt,
+                                String unresolvedVisits) {}
     public record CreditEvent(long id, long userId, long animalId, long adoptionId, String sourceType, long sourceId,
                               String basis, Instant createdAt) {}
     public record CreditDecision(long id, long eventId, long userId, long actorId, Long parentId, String state,

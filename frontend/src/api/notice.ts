@@ -3,7 +3,7 @@ import { post } from './access'
 
 /** C7 消息、举报与统计（SAR-SYS-0036～0038）。 */
 export interface Notice { id: string; eventKey: string; summary: string; read: boolean; createdAt: string }
-export interface Inbox { items: Notice[]; total: number; unread: number; page: number; pageSize: number }
+export interface Inbox { items: Notice[]; total: number; unreadCount: number; page: number; pageSize: number }
 export interface Report { id: string; reporterId: string; objectType: string; objectId: string; kind: string; detail: string; handlerId: string | null; resolution: string; reason: string; state: string; version: number; createdAt: string; resolvedAt: string | null }
 export interface Row { dimension: string; key: string; value: number }
 export interface Summary { from: string; to: string; dimension: string; region: string; rows: Row[]; generatedAt: string }
@@ -25,8 +25,8 @@ export const loadReports = async (state: string, page: number) => {
   if (state) params.set('state', state)
   return (await request<{ items: Report[]; total: number; page: number; pageSize: number }>(`/reports?${params}`)).data
 }
-export const resolveReport = async (id: string, resolution: 'KEEP' | 'HIDE', reason: string, version: number) =>
-  (await post<Report>(`/reports/${id}/resolve`, { resolution, reason, expectedVersion: version, requestKey: createRequestKey() })).data
+export const resolveReport = async (id: string, decision: 'KEEP' | 'HIDE', reason: string, version: number) =>
+  (await post<Report>(`/reports/${id}/resolve`, { decision, reason, expectedVersion: version, requestKey: createRequestKey() })).data
 export const loadSummary = async (from: string, to: string, dimension: string) => {
   const params = new URLSearchParams({ dimension })
   if (from) params.set('from', from)

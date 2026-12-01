@@ -95,7 +95,7 @@ class FollowUpIT {
         assertThat(visits.remindVisits(clock.instant())).isZero();
         job.run();
         var inbox = messages.inbox(reviewer, Boolean.FALSE, 1, 20);
-        assertThat(inbox.unread()).isGreaterThanOrEqualTo(1);
+        assertThat(inbox.unreadCount()).isGreaterThanOrEqualTo(1);
         assertThat(inbox.items()).anySatisfy(item -> {
             assertThat(item.summary()).contains("逾期");
             assertThat(item.eventKey()).contains("OVERDUE");
