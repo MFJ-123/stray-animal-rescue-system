@@ -35,6 +35,7 @@ class FollowUpIT {
     @Autowired PlatformTransactionManager transactions;
     @Autowired TestClock clock;
     TransactionTemplate tx;
+    final List<Long> createdAdmins = new ArrayList<>();
     long adoptAdmin, reviewer, other, reporter, system;
     long adoptionId = 900000L + new Random().nextInt(99999);
 
@@ -56,13 +57,27 @@ class FollowUpIT {
         return id;
     }
 
-    /** 管理角色都授上，受理申请与处置举报都要用。 */
+    /** 管理角色都授上，受理申请与处置举报都要用；已有系统管理员时直接复用，避免影响“最后一名系统管理员”的用例。 */
     long administrator() {
+        Long existing = accounts.jdbc().query("SELECT user_id FROM role_grant WHERE role='SYSTEM_ADMIN' ORDER BY user_id LIMIT 1",
+            rs -> rs.next() ? rs.getLong(1) : null);
+        if (existing != null) {
+            return existing;
+        }
         long id = account(null);
         for (String role : AccessService.MANAGEMENT_ROLES) {
             accounts.jdbc().update("INSERT IGNORE INTO role_grant(user_id,role) VALUES(?,?)", id, role);
         }
+        createdAdmins.add(id);
         return id;
+    }
+
+    /** 本类临时造出来的系统管理员在用例结束后撤掉，避免其他用例看到多个管理员。 */
+    @AfterEach void releaseCreatedAdministrators() {
+        for (Long id : createdAdmins) {
+            accounts.jdbc().update("DELETE FROM role_grant WHERE user_id=? AND role='SYSTEM_ADMIN'", id);
+        }
+        createdAdmins.clear();
     }
 
     /** 注册后走申请受理，拿到 ACTIVE 的志愿者资格；回访人与接回人都要求这一状态。 */
