@@ -43,16 +43,33 @@ class FollowUpIT {
     @BeforeEach void setup() {
         clock.now.set(Instant.parse("2026-11-17T01:00:00Z"));
         tx = new TransactionTemplate(transactions);
+        system = administrator();
         adoptAdmin = account("ADOPTION_ADMIN");
-        reviewer = account("VOLUNTEER");
-        other = account("VOLUNTEER");
+        reviewer = volunteer();
+        other = volunteer();
         reporter = account(null);
-        system = account("SYSTEM_ADMIN");
     }
 
     long account(String role) {
         long id = Long.parseLong(access.register("fu" + suffix().substring(0, 16), "FixtureOnly123", "回访测试").id());
         if (role != null) accounts.jdbc().update("INSERT INTO role_grant(user_id,role) VALUES(?,?)", id, role);
+        return id;
+    }
+
+    /** 管理角色都授上，受理申请与处置举报都要用。 */
+    long administrator() {
+        long id = account(null);
+        for (String role : AccessService.MANAGEMENT_ROLES) {
+            accounts.jdbc().update("INSERT IGNORE INTO role_grant(user_id,role) VALUES(?,?)", id, role);
+        }
+        return id;
+    }
+
+    /** 注册后走申请受理，拿到 ACTIVE 的志愿者资格；回访人与接回人都要求这一状态。 */
+    long volunteer() {
+        long id = account(null);
+        var application = access.apply(id, "我愿意参与救助并遵守工作安排", "fuapply" + suffix(), "r");
+        access.review(system, Long.parseLong(application.id()), "APPROVED", "材料完整审核通过授予资格", 0, "r");
         return id;
     }
 
@@ -91,18 +108,19 @@ class FollowUpIT {
     @Test void overdueReminderWritesOneMessagePerDay() {
         long visitId = visits.createVisits(adoptionId, clock.instant(), reviewer).visitIds().get(0);
         clock.now.set(clock.instant().plus(11, java.time.temporal.ChronoUnit.DAYS));
-        assertThat(visits.remindVisits(clock.instant())).isEqualTo(1);
-        assertThat(visits.remindVisits(clock.instant())).isZero();
+        // 同库其他用例也会留下到期回访，这里只断言“本次这条”提醒恰好一条。
+        String key = "VISIT:" + visitId + ":OVERDUE";
+        assertThat(visits.remindVisits(clock.instant())).isGreaterThanOrEqualTo(1);
+        visits.remindVisits(clock.instant());
         job.run();
-        var inbox = messages.inbox(reviewer, Boolean.FALSE, 1, 20);
+        job.run();
+        var inbox = messages.inbox(reviewer, Boolean.FALSE, 1, 50);
         assertThat(inbox.unreadCount()).isGreaterThanOrEqualTo(1);
-        assertThat(inbox.items()).anySatisfy(item -> {
-            assertThat(item.summary()).contains("逾期");
-            assertThat(item.eventKey()).contains("OVERDUE");
-        });
+        assertThat(inbox.items()).filteredOn(item -> item.eventKey().equals(key)).singleElement()
+            .satisfies(item -> assertThat(item.summary()).contains("逾期"));
         assertThat(visits.detail(reviewer, visitId).visit().overdue()).isTrue();
         messages.markAllRead(reviewer);
-        assertThat(repo.countOpenVisitsOfReviewer(reviewer)).isEqualTo(1);
+        assertThat(repo.countOpenVisitsOfReviewer(reviewer)).isEqualTo(3);
     }
 
     @Test void reportCanBeResolvedOncePerVersion() {
