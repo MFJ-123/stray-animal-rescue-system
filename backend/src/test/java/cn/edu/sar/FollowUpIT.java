@@ -63,9 +63,12 @@ class FollowUpIT {
         return id;
     }
 
-    /** 管理角色都授上，受理申请与处置举报都要用；已有系统管理员时直接复用，避免影响“最后一名系统管理员”的用例。 */
+    /** 管理角色都授上，受理申请与处置举报都要用；已有“管理角色齐全”的系统管理员时直接复用，避免影响“最后一名系统管理员”的用例。 */
     long administrator() {
-        Long existing = accounts.jdbc().query("SELECT user_id FROM role_grant WHERE role='SYSTEM_ADMIN' ORDER BY user_id LIMIT 1",
+        Long existing = accounts.jdbc().query(
+            "SELECT g.user_id FROM role_grant g WHERE g.role='SYSTEM_ADMIN'"
+                + " AND EXISTS(SELECT 1 FROM role_grant r WHERE r.user_id=g.user_id AND r.role='RESCUE_ADMIN')"
+                + " ORDER BY g.user_id LIMIT 1",
             rs -> rs.next() ? rs.getLong(1) : null);
         if (existing != null) {
             return existing;
@@ -78,15 +81,18 @@ class FollowUpIT {
         return id;
     }
 
-    /** 本类临时造出来的系统管理员在用例结束后撤掉，避免其他用例看到多个管理员。 */
+    /** 本类临时造出来的管理员在用例结束后撤掉全部角色，避免其他用例看到多个管理员或残留管理角色。 */
     @AfterEach void releaseCreatedAdministrators() {
         for (Long id : createdAdmins) {
-            accounts.jdbc().update("DELETE FROM role_grant WHERE user_id=? AND role='SYSTEM_ADMIN'", id);
+            accounts.jdbc().update("DELETE FROM role_grant WHERE user_id=?", id);
         }
         createdAdmins.clear();
     }
 
     /** 注册后走申请受理，拿到 ACTIVE 的志愿者资格；回访人与接回人都要求这一状态。 */
+    /** 信用事件按“来源类型+来源编号”全局去重，这里每次用新编号，避免复用旧库时命中上一轮的核实事实。 */
+    long fact() { return 700000L + new Random().nextInt(99999); }
+
     long volunteer() {
         long id = account(null);
         var application = access.apply(id, "我愿意参与救助并遵守工作安排", "fuapply" + suffix(), "r");
@@ -135,7 +141,7 @@ class FollowUpIT {
 
     /** 只有本人与领养管理员能查信用记录，系统管理角色也不得越权（TC-21）。 */
     @Test void creditHistoryIsLimitedToOwnerAndAdoptionAdministrator() {
-        credit.decide(adoptAdmin, adopter, 4200L, adoptionId, "MANUAL", 7L, "动物健康状态与交接记录不符",
+        credit.decide(adoptAdmin, adopter, 4200L, adoptionId, "MANUAL", fact(), "动物健康状态与交接记录不符",
             "LIMITED", 0, suffix());
         var systemOnly = account("SYSTEM_ADMIN");
         assertThatThrownBy(() -> credit.ofUser(systemOnly, adopter))
@@ -146,7 +152,7 @@ class FollowUpIT {
 
     /** 同一份复核只能有一个最终结论：第二名管理员再提交就被拒。 */
     @Test void reviewAcceptsOnlyOneFinalConclusion() {
-        var limited = credit.decide(adoptAdmin, adopter, 4200L, adoptionId, "MANUAL", 11L, "重复提交不实材料",
+        var limited = credit.decide(adoptAdmin, adopter, 4200L, adoptionId, "MANUAL", fact(), "重复提交不实材料",
             "LIMITED", 0, suffix());
         var review = credit.reviewDecision(adopter, limited.id(), null, "材料由他人代填，申请复核", 0, suffix());
         assertThat(review.state()).isEqualTo("REVIEW");
