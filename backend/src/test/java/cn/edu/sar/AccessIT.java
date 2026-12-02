@@ -164,7 +164,8 @@ class AccessIT {
         @Bean Providers providers(){return new Providers();}
         @Bean ResponsibilityProvider taskProvider(Providers p){return provider("TASK",p);}
         @Bean ResponsibilityProvider careProvider(Providers p){return provider("CARE",p);}
-        @Bean ResponsibilityProvider followupProvider(Providers p){return provider("FOLLOWUP",p);}
+        // FOLLOWUP 由 domain/followup/FollowUpResponsibility 提供真实实现，这里不再放替身，
+        // 否则同一模块注册两个提供者会让 AccessService 拒绝启动。
         ResponsibilityProvider provider(String name,Providers p){return new ResponsibilityProvider(){
             public String module(){return name;}
             public List<Responsibility> findOpen(long id){if(p.mode.equals("UNAVAILABLE"))throw new IllegalStateException("fixture failure");return p.mode.equals("OPEN")?List.of(new Responsibility(name,"123","未结责任","/")):List.of();}
