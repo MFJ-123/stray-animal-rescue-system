@@ -5,10 +5,10 @@ import { animalStateLabel, animalTypes, listPublicAnimals, publicPhotoUrl, sexLa
 import { errorText, type Page } from '../../api/access'
 
 const types = ref<AnimalType[]>([])
-const data = ref<Page<AnimalSummary>>({ items: [], total: 0, page: 1, pageSize: 12 })
+const data = ref<Page<AnimalSummary>>({ items: [], total: 0, page: 1, pageSize: 20 })
 const filters = reactive({ typeId: '', keyword: '' })
 const page = ref(1)
-const pageSize = 12
+const pageSize = 20
 const loading = ref(false)
 const error = ref('')
 
