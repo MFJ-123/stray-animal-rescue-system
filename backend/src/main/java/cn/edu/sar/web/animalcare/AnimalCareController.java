@@ -101,6 +101,11 @@ public class AnimalCareController {
         return ok(care.confirmTransfer(actor(request), id, input.expectedVersion(), input.requestKey()), request);
     }
 
+    @PostMapping("/care-transfers/{id}/cancel")
+    public Object cancelTransfer(@PathVariable @Positive long id, @RequestBody @Valid CancelTransfer input, HttpServletRequest request) {
+        return ok(care.cancelTransfer(actor(request), id, input.reason(), input.expectedVersion(), input.requestKey()), request);
+    }
+
     @PostMapping("/animals/{id}/publish")
     public Object publish(@PathVariable @Positive long id, @RequestBody @Valid Publish input, HttpServletRequest request) {
         return ok(care.publish(actor(request), id, input.terms(), input.traits(), input.careNotes(),

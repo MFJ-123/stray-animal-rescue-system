@@ -267,6 +267,37 @@ public class AnimalCareService {
         return view(current, "尚需另一方确认，当前照护人不变");
     }
 
+    public TransferResult cancelTransfer(long actor, long transferId, String reason, long expectedVersion, String requestKey) {
+        var payload = Map.of("transferId", transferId, "reason", reason == null ? "" : reason,
+            "expectedVersion", expectedVersion);
+        return commands.execute(actor, "CARE_TRANSFER.CANCEL.V1", requestKey, payload, TransferResult.class,
+            () -> access.requireRole(actor, "RESCUE_ADMIN"),
+            () -> doCancel(actor, transferId, reason, expectedVersion));
+    }
+
+    @Transactional
+    protected TransferResult doCancel(long actor, long transferId, String reason, long expectedVersion) {
+        access.requireRole(actor, "RESCUE_ADMIN");
+        CareTransfer snapshot = animals.transfer(transferId, false);
+        if (snapshot == null) throw new BusinessException(HttpStatus.NOT_FOUND, "TRANSFER_NOT_FOUND", "照护交接单不存在");
+        // 与发起、确认保持同一加锁顺序：先动物，后交接单。
+        locked(Long.parseLong(snapshot.animalId()));
+        CareTransfer transfer = animals.transfer(transferId, true);
+        if (!transfer.state().equals("PENDING")) throw conflict("TRANSFER_CLOSED", "该交接单已结束，不能取消");
+        Versions.require(expectedVersion, transfer.version());
+        String cleanReason = text(reason, 2, 200, "取消原因");
+        Instant now = clock.instant();
+        animals.cancelTransfer(transferId, cleanReason, now);
+        long audit = audits.append(new AuditWriter.Change(actor, "ANIMALCARE", "CARE_TRANSFER", transferId,
+            "CARE_TRANSFER_CANCELLED", "PENDING", "CANCELLED", cleanReason, requestId()));
+        events.append("CARE_TRANSFER:" + transferId + ":CANCELLED:V" + (transfer.version() + 1),
+            "CARE_TRANSFER_CANCELLED", "CARE_TRANSFER", transferId,
+            Map.of("actorId", Long.toString(actor), "animalId", transfer.animalId(),
+                "fromId", transfer.fromId(), "toId", transfer.toId(),
+                "auditId", Long.toString(audit), "status", "CANCELLED"));
+        return view(animals.transfer(transferId, false), "交接已取消，当前照护人不变");
+    }
+
     // ---------- 0022 领养信息发布 ----------
     public PublicationResult publish(long actor, long animalId, String terms, String traits, String careNotes,
                                      List<String> publicPhotoIds, long expectedVersion, String requestKey) {
@@ -430,6 +461,7 @@ public class AnimalCareService {
             return new DeathReviewResult(false, List.of(), animal.version());
         }
         animals.confirmDeath(animalId, now);
+        cancelOpenTransferOnDeath(actor, animalId, now);
         List<Blocker> blockers = new ArrayList<>();
         if (animal.state().equals("ADOPTED")) {
             if (adoption.available()) {
@@ -670,6 +702,20 @@ public class AnimalCareService {
         else list.add(new Blocker("MODULE", "FOLLOWUP", "退养回访模块尚未接入，无法确认回访已结清"));
         return list;
     }
+    private void cancelOpenTransferOnDeath(long actor, long animalId, Instant now) {
+        animals.openTransfer(animalId).ifPresent(transfer -> {
+            long transferId = Long.parseLong(transfer.id());
+            animals.cancelTransfer(transferId, "死亡核实", now);
+            long audit = audits.append(new AuditWriter.Change(actor, "ANIMALCARE", "CARE_TRANSFER", transferId,
+                "CARE_TRANSFER_CANCELLED", "PENDING", "CANCELLED", "死亡核实后关闭待确认照护交接", requestId()));
+            events.append("CARE_TRANSFER:" + transferId + ":CANCELLED:V" + (transfer.version() + 1),
+                "CARE_TRANSFER_CANCELLED", "CARE_TRANSFER", transferId,
+                Map.of("actorId", Long.toString(actor), "animalId", Long.toString(animalId),
+                    "fromId", transfer.fromId(), "toId", transfer.toId(),
+                    "auditId", Long.toString(audit), "status", "CANCELLED"));
+        });
+    }
+
     private void requireTransferParty(long actor, long transferId) {
         CareTransfer transfer = animals.transfer(transferId, false);
         if (transfer == null) throw new BusinessException(HttpStatus.NOT_FOUND, "TRANSFER_NOT_FOUND", "照护交接单不存在");

@@ -120,6 +120,35 @@ class AnimalCareServiceTest {
     }
 
     @Test
+    void cancelsPendingTransferWithoutChangingKeeper() {
+        AtomicReference<CareTransfer> state = new AtomicReference<>(transfer(null, null, 0));
+        when(animals.transfer(eq(11L), anyBoolean())).thenAnswer(invocation -> state.get());
+        when(animals.find(9, true)).thenReturn(animal("CARE", false, 5L));
+        doAnswer(invocation -> { state.set(transfer(null, null, 0, "CANCELLED")); return null; })
+            .when(animals).cancelTransfer(eq(11L), eq("重复交接"), any());
+
+        var result = service.cancelTransfer(5, 11, "重复交接", 0, "request-key-cancel");
+
+        assertThat(result.state()).isEqualTo("CANCELLED");
+        verify(animals).cancelTransfer(11L, "重复交接", now);
+        verify(animals, never()).updateKeeper(anyLong(), anyLong(), any());
+    }
+
+    @Test
+    void cancelsOpenTransferWhenDeathConfirmed() {
+        when(animals.find(9, true)).thenReturn(animal("CARE", false, 5L));
+        when(animals.find(9, false)).thenReturn(animal("CARE", false, 5L));
+        when(animals.deathReport(12L, true)).thenReturn(new DeathReport("12", "9", "5", "小林", now,
+            "动物已无生命体征，现场确认", "PENDING", "", null, null, null));
+        when(animals.openTransfer(9L)).thenReturn(Optional.of(transfer(null, null, 0)));
+
+        var result = service.reviewDeath(5, 9, 12L, "CONFIRMED", "现场核实依据充分，照片与见证人陈述一致", List.of(), 3, "request-key-death");
+
+        assertThat(result.deathConfirmed()).isTrue();
+        verify(animals).cancelTransfer(11L, "死亡核实", now);
+    }
+
+    @Test
     void singleConfirmationKeepsKeeper() {
         AtomicReference<CareTransfer> state = new AtomicReference<>(transfer(null, null, 0));
         when(animals.transfer(eq(11L), anyBoolean())).thenAnswer(invocation -> state.get());

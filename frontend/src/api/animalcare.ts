@@ -92,6 +92,10 @@ export const confirmTransfer = (id: string, expectedVersion: number, requestKey:
   request<{ transferId: string; state: string; version: number; keeperId: string; blocker: string | null }>(
     `/care-transfers/${id}/confirm`, { method: 'POST', body: JSON.stringify({ expectedVersion, requestKey }) })
 
+export const cancelTransfer = (id: string, reason: string, expectedVersion: number, requestKey: string) =>
+  request<{ transferId: string; state: string; version: number; keeperId: string; blocker: string | null }>(
+    `/care-transfers/${id}/cancel`, { method: 'POST', body: JSON.stringify({ reason, expectedVersion, requestKey }) })
+
 export const publishAnimal = (id: string, input: Record<string, unknown>, expectedVersion: number, requestKey: string) =>
   request<{ termsVersion: number; state: string; version: number }>(`/animals/${id}/publish`, {
     method: 'POST', body: JSON.stringify({ ...input, expectedVersion, requestKey }),

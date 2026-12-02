@@ -44,6 +44,10 @@ public final class AnimalCareCommands {
     public record ConfirmTransfer(@NotNull @PositiveOrZero Long expectedVersion,
         @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{8,64}") String requestKey) {}
 
+    public record CancelTransfer(@NotBlank @Size(min = 2, max = 200) String reason,
+        @NotNull @PositiveOrZero Long expectedVersion,
+        @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{8,64}") String requestKey) {}
+
     public record Publish(@NotBlank @Size(min = 20, max = 2000) String terms,
         @NotBlank @Size(min = 5, max = 500) String traits,
         @NotBlank @Size(min = 5, max = 500) String careNotes,

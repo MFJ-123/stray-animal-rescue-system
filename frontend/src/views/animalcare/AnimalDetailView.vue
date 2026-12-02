@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AttachmentUploader from '../../components/AttachmentUploader.vue'
 import {
-  addAnimalPhotos, addCareLog, animalStateLabel, archiveAnimal, careKindLabel, changePublication, conclusionLabel,
+  addAnimalPhotos, addCareLog, animalStateLabel, archiveAnimal, cancelTransfer, careKindLabel, changePublication, conclusionLabel,
   confirmTransfer, createTransfer, getAnimal, listBlockers, listCareLogs, listDeathReports, listTransfers,
   newRequestKey, photoUrl, publishAnimal, reportDeath, reviewDeath, sexLabel, transferStateLabel,
   type AnimalDetail, type Blocker, type CareLogItem, type DeathReportItem, type TransferItem,
@@ -43,6 +43,7 @@ const myTransfers = computed(() => transfers.value.filter(item => item.state ===
 const careForm = reactive({ date: today(), kind: 'CARE', detail: '', source: '', replacesId: '' })
 const carePhotos = ref<string[]>([])
 const transferForm = reactive({ toId: '' })
+const cancelReason = ref('')
 const publishForm = reactive({ terms: '', traits: '', careNotes: '', publicPhotoIds: [] as string[] })
 const statusForm = reactive({ reason: '' })
 const deathForm = reactive({ occurredAt: nowLocal(), fact: '' })
@@ -122,6 +123,13 @@ const saveTransfer = () => run('transfer', async () => {
 const sign = (transfer: TransferItem) => run(`sign-${transfer.id}`, async () => {
   const result = await confirmTransfer(transfer.id, transfer.version, newRequestKey())
   return result.data.blocker || '交接已生效，照护责任已转给接收人'
+})
+
+const cancel = (transfer: TransferItem) => run(`cancel-${transfer.id}`, async () => {
+  if (cancelReason.value.trim().length < 2) throw new Error('请填写取消原因')
+  const result = await cancelTransfer(transfer.id, cancelReason.value.trim(), transfer.version, newRequestKey())
+  cancelReason.value = ''
+  return result.data.blocker || '交接已取消，当前照护人不变'
 })
 
 const savePublish = () => run('publish', async () => {
@@ -262,6 +270,12 @@ onMounted(async () => { await load(); await loadVolunteers() })
               <button v-if="myTransfers.some(t => t.id === item.id)" class="secondary-button" type="button" :disabled="busy === `sign-${item.id}`" @click="sign(item)">
                 {{ busy === `sign-${item.id}` ? '确认中…' : '我确认这次交接' }}
               </button>
+              <form v-if="canManage && item.state === 'PENDING'" class="inline-form" @submit.prevent="cancel(item)">
+                <label>取消原因<input v-model="cancelReason" maxlength="200" placeholder="必填，说明取消原因" /></label>
+                <button class="secondary-button" type="submit" :disabled="busy === `cancel-${item.id}`">
+                  {{ busy === `cancel-${item.id}` ? '取消中…' : '取消这次交接' }}
+                </button>
+              </form>
             </li>
           </ul>
           <form v-if="canManage && !isDead && !isArchived && ['CARE', 'PAUSED', 'AVAILABLE'].includes(animal.state) && !transfers.some(t => t.state === 'PENDING')" class="sub-form" @submit.prevent="saveTransfer">
