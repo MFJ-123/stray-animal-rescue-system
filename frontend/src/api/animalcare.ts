@@ -69,13 +69,13 @@ export async function uploadPhoto(file: File): Promise<UploadedAttachment> {
 export const newRequestKey = () => createRequestKey()
 
 export const createAnimal = (input: Record<string, unknown>, requestKey: string) =>
-  request<{ animalId: string; code: string; state: string; version: number }>('/animals', {
+  request<{ animalId: string; code: string; state: string; version: number; taskId?: string }>('/animals', {
     method: 'POST', body: JSON.stringify({ ...input, requestKey }),
   })
 
-export const addAnimalPhotos = (id: string, photoIds: string[], requestKey: string) =>
+export const addAnimalPhotos = (id: string, attachmentIds: string[], requestKey: string) =>
   request<{ photos: { id: string }[] }>(`/animals/${id}/photos`, {
-    method: 'POST', body: JSON.stringify({ photoIds, requestKey }),
+    method: 'POST', body: JSON.stringify({ attachmentIds, requestKey }),
   })
 
 export const addCareLog = (id: string, input: Record<string, unknown>, requestKey: string) =>

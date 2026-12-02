@@ -52,6 +52,7 @@ async function openForm() {
 async function submit() {
   if (!form.typeId) { error.value = '请选择动物类型'; return }
   if (!form.name.trim()) { error.value = '请填写档案称呼'; return }
+  if (form.traits.trim().length < 2) { error.value = '请填写外观与观察'; return }
   if (!form.source.trim()) { error.value = '请填写来源'; return }
   if (!form.keeperId) { error.value = '请选择照护责任人'; return }
   if (!photoIds.value.length) { error.value = '请至少上传 1 张照片'; return }
@@ -60,7 +61,7 @@ async function submit() {
     const result = await createAnimal({
       typeId: form.typeId, name: form.name, sex: form.sex, birthDate: form.birthDate || null,
       ageEstimate: form.ageEstimate, traits: form.traits, source: form.source, keeperId: form.keeperId,
-      photoIds: photoIds.value,
+      attachmentIds: photoIds.value,
     }, formKey.value)
     success.value = `档案 ${result.data.code} 已建立，当前状态：照护中`
     showForm.value = false

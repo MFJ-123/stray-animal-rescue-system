@@ -53,7 +53,11 @@ public class AnimalCareService {
         this.clock = clock;
     }
 
-    public record CreateResult(String animalId, String code, String state, long version) {}
+    public record CreateResult(String animalId, String code, String state, long version, String taskId) {
+        public CreateResult(String animalId, String code, String state, long version) {
+            this(animalId, code, state, version, null);
+        }
+    }
     public record LinkResult(String animalId, String taskId) {}
     public record CareLogResult(String logId, String createdAt) {}
     public record TransferResult(String transferId, String state, long version, String fromConfirmedAt,
@@ -69,29 +73,32 @@ public class AnimalCareService {
 
     // ---------- 0019 动物档案建立 ----------
     public CreateResult create(long actor, Long typeId, String name, String sex, LocalDate birthDate,
-                               String ageEstimate, String traits, String source, Long keeperId,
-                               List<String> photoIds, String requestKey) {
-        List<Long> photos = files.parseIds(photoIds);
+                               String ageEstimate, String traits, String source, Long taskId, Long keeperId,
+                               List<String> attachmentIds, String requestKey) {
+        List<Long> photos = files.parseIds(attachmentIds);
         var payload = new LinkedHashMap<String, Object>();
-        payload.put("typeId", typeId); payload.put("name", name); payload.put("sex", sex);
+        payload.put("typeId", typeId); payload.put("name", name == null ? "" : name); payload.put("sex", sex);
         payload.put("birthDate", birthDate == null ? "" : birthDate.toString());
         payload.put("ageEstimate", ageEstimate == null ? "" : ageEstimate);
         payload.put("traits", traits == null ? "" : traits);
-        payload.put("source", source); payload.put("keeperId", keeperId); payload.put("photoIds", photoIds);
+        payload.put("source", source); payload.put("taskId", taskId); payload.put("keeperId", keeperId);
+        payload.put("attachmentIds", attachmentIds);
         return commands.execute(actor, "ANIMAL.CREATE.V1", requestKey, payload, CreateResult.class,
             () -> access.requireRole(actor, "RESCUE_ADMIN"),
-            () -> doCreate(actor, typeId, name, sex, birthDate, ageEstimate, traits, source, keeperId, photos));
+            () -> doCreate(actor, typeId, name, sex, birthDate, ageEstimate, traits, source, taskId, keeperId, photos));
     }
 
     @Transactional
     protected CreateResult doCreate(long actor, Long typeId, String name, String sex, LocalDate birthDate,
-                                    String ageEstimate, String traits, String source, Long keeperId, List<Long> photos) {
+                                    String ageEstimate, String traits, String source, Long taskId, Long keeperId, List<Long> photos) {
         access.requireRole(actor, "RESCUE_ADMIN");
         if (typeId == null || animals.type(typeId) == null) throw invalid("请选择有效的动物类型");
         if (photos.size() < 1 || photos.size() > AttachmentService.MAX_PHOTOS) throw invalid("建档需要 1 至 6 张照片");
-        String cleanName = text(name, 1, 80, "档案称呼");
+        if (taskId != null && !tasks.available()) throw moduleUnavailable("救助任务");
+        String cleanName = optional(name, 80, "档案称呼");
+        if (cleanName.isBlank()) cleanName = "待命名";
         String cleanSource = text(source, 2, 200, "来源");
-        String cleanTraits = optional(traits, 500, "外观与观察");
+        String cleanTraits = text(traits, 2, 500, "外观与观察");
         String cleanAge = optional(ageEstimate, 80, "估计年龄");
         String cleanSex = sex == null || sex.isBlank() ? "UNKNOWN" : sex;
         if (!Set.of("MALE", "FEMALE", "UNKNOWN").contains(cleanSex)) throw invalid("性别只能填写公、母或未知");
@@ -105,7 +112,16 @@ public class AnimalCareService {
             "", "CARE", "救助管理员建立动物档案", requestId()));
         events.append("ANIMAL:" + id + ":CREATED:V1", "ANIMAL_CREATED", "ANIMAL", id,
             Map.of("actorId", Long.toString(actor), "animalId", Long.toString(id), "auditId", Long.toString(audit), "status", "CARE"));
-        return new CreateResult(Long.toString(id), AnimalRepository.code(id), "CARE", 0);
+        if (taskId != null) {
+            tasks.link(taskId, id);
+            long linkAudit = audits.append(new AuditWriter.Change(actor, "ANIMALCARE", "ANIMAL", id,
+                "ANIMAL_TASK_LINKED", "", "TASK:" + taskId, "建档时关联救助任务", requestId()));
+            events.append("ANIMAL:" + id + ":TASK_LINKED:T" + taskId, "ANIMAL_TASK_LINKED", "ANIMAL", id,
+                Map.of("actorId", Long.toString(actor), "animalId", Long.toString(id),
+                    "taskId", Long.toString(taskId), "auditId", Long.toString(linkAudit)));
+        }
+        return new CreateResult(Long.toString(id), AnimalRepository.code(id), "CARE", 0,
+            taskId == null ? null : Long.toString(taskId));
     }
 
     public LinkResult linkTask(long actor, long taskId, long animalId, long expectedVersion, String requestKey) {
@@ -558,7 +574,7 @@ public class AnimalCareService {
 
     // ---------- 跨模块服务 ----------
     public HandoverCheck checkHandover(long animalId, Long termsVersion) {
-        Animal animal = found(animalId);
+        Animal animal = locked(animalId);
         if (animal.deathConfirmed()) return new HandoverCheck(Long.toString(animalId), animal.state(), animal.version(),
             "DEATH_CONFIRMED", true, true);
         Optional<CareTransfer> open = animals.transfers(animalId).stream()

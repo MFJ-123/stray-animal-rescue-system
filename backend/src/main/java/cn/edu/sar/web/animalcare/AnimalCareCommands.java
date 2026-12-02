@@ -1,5 +1,6 @@
 package cn.edu.sar.web.animalcare;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.*;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -10,17 +11,18 @@ public final class AnimalCareCommands {
     private AnimalCareCommands() {}
 
     public record CreateAnimal(@NotNull @Positive Long typeId,
-        @NotBlank @Size(min = 1, max = 80) String name,
+        @Size(max = 80) String name,
         @Pattern(regexp = "MALE|FEMALE|UNKNOWN") String sex,
         LocalDate birthDate,
         @Size(max = 80) String ageEstimate,
-        @Size(max = 500) String traits,
+        @NotBlank @Size(min = 2, max = 500) String traits,
         @NotBlank @Size(min = 2, max = 200) String source,
+        @Positive Long taskId,
         @NotNull @Positive Long keeperId,
-        @NotNull @Size(min = 1, max = 6) List<@NotNull @Positive Long> photoIds,
+        @NotNull @Size(min = 1, max = 6) @JsonAlias("photoIds") List<@NotNull @Positive Long> attachmentIds,
         @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{8,64}") String requestKey) {}
 
-    public record AddPhotos(@NotNull @Size(min = 1, max = 6) List<@NotNull @Positive Long> photoIds,
+    public record AddPhotos(@NotNull @Size(min = 1, max = 6) @JsonAlias("photoIds") List<@NotNull @Positive Long> attachmentIds,
         @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{8,64}") String requestKey) {}
 
     public record LinkAnimal(@NotNull @Positive Long animalId,

@@ -85,7 +85,7 @@ class AnimalCareServiceTest {
         when(animals.insertAnimal(eq(1L), eq(5L), eq("小黑"), eq("FEMALE"), isNull(), eq("约 2 岁"), eq("亲人"),
             eq("社区移交"), any())).thenReturn(9L);
 
-        var result = service.create(5, 1L, "小黑", "FEMALE", null, "约 2 岁", "亲人", "社区移交", 5L,
+        var result = service.create(5, 1L, "小黑", "FEMALE", null, "约 2 岁", "亲人", "社区移交", null, 5L,
             List.of("11"), "request-key-1");
 
         assertThat(result.animalId()).isEqualTo("9");
@@ -95,9 +95,25 @@ class AnimalCareServiceTest {
     }
 
     @Test
-    void refusesCreateWithoutPhotos() {
+    void linksTaskWhenCreatingAnimal() {
+        AnimalCarePorts.TaskModulePort tasks = mock(AnimalCarePorts.TaskModulePort.class);
+        when(tasks.available()).thenReturn(true);
+        AnimalCareService withTasks = new AnimalCareService(animals, attachments, files, objects, commands, audits, events, access, current,
+            Optional.of(tasks), Optional.empty(), Optional.empty(), Clock.fixed(now, ZoneOffset.UTC));
         when(animals.type(1L)).thenReturn(new AnimalType("1", "DOG", "犬"));
-        assertThatThrownBy(() -> service.create(5, 1L, "小黑", "FEMALE", null, "", "", "社区移交", 5L,
+        when(animals.insertAnimal(eq(1L), eq(5L), eq("小黑"), eq("FEMALE"), isNull(), eq("约 2 岁"), eq("亲人"),
+            eq("社区移交"), any())).thenReturn(9L);
+
+        var result = withTasks.create(5, 1L, "小黑", "FEMALE", null, "约 2 岁", "亲人", "社区移交", 77L, 5L,
+            List.of("11"), "request-key-link");
+
+        verify(tasks).link(77L, 9L);
+        assertThat(result.taskId()).isEqualTo("77");
+    }
+
+    @Test
+    void refusesCreateWithoutPhotos() {        when(animals.type(1L)).thenReturn(new AnimalType("1", "DOG", "犬"));
+        assertThatThrownBy(() -> service.create(5, 1L, "小黑", "FEMALE", null, "", "", "社区移交", null, 5L,
             List.of(), "request-key-2"))
             .isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.code()).isEqualTo("INVALID_ARGUMENT"));
         verify(animals, never()).insertAnimal(anyLong(), any(), anyString(), anyString(), any(), anyString(), anyString(), anyString(), any());

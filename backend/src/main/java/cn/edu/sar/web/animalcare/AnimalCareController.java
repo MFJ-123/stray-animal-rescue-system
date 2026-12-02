@@ -27,7 +27,7 @@ public class AnimalCareController {
     public Object publicList(@RequestParam(required = false) @Positive Long typeId,
                              @RequestParam(defaultValue = "") @Size(max = 50) String keyword,
                              @RequestParam(defaultValue = "1") @Min(1) @Max(1000000) int page,
-                             @RequestParam(defaultValue = "12") @Min(1) @Max(50) int pageSize,
+                             @RequestParam(defaultValue = "20") @Min(1) @Max(50) int pageSize,
                              HttpServletRequest request) {
         return ok(care.publicList(typeId, keyword, page, pageSize), request);
     }
@@ -56,12 +56,13 @@ public class AnimalCareController {
     @PostMapping("/animals")
     public Object create(@RequestBody @Valid CreateAnimal input, HttpServletRequest request) {
         return ok(care.create(actor(request), input.typeId(), input.name(), input.sex(), input.birthDate(),
-            input.ageEstimate(), input.traits(), input.source(), input.keeperId(), list(input.photoIds()), input.requestKey()), request);
+            input.ageEstimate(), input.traits(), input.source(), input.taskId(), input.keeperId(),
+            list(input.attachmentIds()), input.requestKey()), request);
     }
 
     @PostMapping("/animals/{id}/photos")
     public Object addPhotos(@PathVariable @Positive long id, @RequestBody @Valid AddPhotos input, HttpServletRequest request) {
-        return ok(care.addPhotos(actor(request), id, list(input.photoIds()), input.requestKey()), request);
+        return ok(care.addPhotos(actor(request), id, list(input.attachmentIds()), input.requestKey()), request);
     }
 
     @GetMapping("/animals/{id}/photos")
