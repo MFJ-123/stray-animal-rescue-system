@@ -40,6 +40,8 @@ class FollowUpIT {
     @Autowired FakeAdoptions adoptions;
     TransactionTemplate tx;
     final List<Long> createdAdmins = new ArrayList<>();
+    /** 用例里为了验证越权而临时授过管理角色的账户，结束时一并收回，避免影响「最后一名管理员」这类用例。 */
+    final List<Long> temporaryGrants = new ArrayList<>();
     long adoptAdmin, reviewer, other, reporter, system, adopter;
     long adoptionId = 900000L + new Random().nextInt(99999);
 
@@ -86,13 +88,17 @@ class FollowUpIT {
         for (Long id : createdAdmins) {
             accounts.jdbc().update("DELETE FROM role_grant WHERE user_id=?", id);
         }
+        for (Long id : temporaryGrants) {
+            accounts.jdbc().update("DELETE FROM role_grant WHERE user_id=?", id);
+        }
         createdAdmins.clear();
+        temporaryGrants.clear();
     }
 
-    /** 注册后走申请受理，拿到 ACTIVE 的志愿者资格；回访人与接回人都要求这一状态。 */
     /** 信用事件按“来源类型+来源编号”全局去重，这里每次用新编号，避免复用旧库时命中上一轮的核实事实。 */
     long fact() { return 700000L + new Random().nextInt(99999); }
 
+    /** 注册后走申请受理，拿到 ACTIVE 的志愿者资格；回访人与接回人都要求这一状态。 */
     long volunteer() {
         long id = account(null);
         var application = access.apply(id, "我愿意参与救助并遵守工作安排", "fuapply" + suffix(), "r");
@@ -144,6 +150,7 @@ class FollowUpIT {
         credit.decide(adoptAdmin, adopter, 4200L, adoptionId, "MANUAL", fact(), "动物健康状态与交接记录不符",
             "LIMITED", 0, suffix());
         var systemOnly = account("SYSTEM_ADMIN");
+        temporaryGrants.add(systemOnly);
         assertThatThrownBy(() -> credit.ofUser(systemOnly, adopter))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.status().value()).isEqualTo(403));
         assertThat(credit.ofUser(adopter, adopter)).isNotEmpty();
