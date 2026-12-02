@@ -52,3 +52,71 @@ Set-Location backend
 | 迁移和构建边界 | V001～V005 与 `origin/main` 一致。生产 JAR 含三份 B 迁移，测试夹具和旧版 `RescueStore` 均未打包。 |
 
 单测和集成测试报告分别生成于 `backend/target/surefire-reports` 与 `backend/target/failsafe-reports`。本轮真实库验证覆盖建表、仓储和数据库唯一性。正式实现的 100 并发认领、跨模块 workflow、审计/outbox 和三角色页面联调尚未运行。
+
+## 阶段四后端联调
+
+阶段三记录保留其当时的验证范围。阶段四已用主 Spring Boot 工程的真实会话、对象权限、回执、审计、outbox 和 JDBC 替代旧草稿与独立 H2 测试工程。仍需使用测试资源中的 V007、V010 夹具搭起本地结构。生产运行依赖正式 C 迁移。C 的动物及附件接口由 `CRescuePort` 承接，生产容器中没有实现 Bean 时，相应 HTTP 写入或下载入口返回 503。
+
+完整 Maven 集成测试需要三个独立的空库，库名均以 `sar_b_` 开头。其中两个库仍用上文的 `SAR_B_MYSQL_EMPTY_URL` 和 `SAR_B_MYSQL_UPGRADE_URL` 供迁移测试使用。第三个库连接配置使用 `SAR_DB_URL`、`SAR_DB_USER`、`SAR_DB_PASSWORD`。三个 JDBC URL 均设 UTC 会话参数。仅在本地测试命令的进程环境中设置以下变量。
+
+```powershell
+$env:SPRING_FLYWAY_LOCATIONS = 'classpath:db/migration,classpath:db/b-migration-fixtures'
+$env:SAR_OUTBOX_ENABLED = 'false'
+$env:SAR_RESCUE_REMINDER_ENABLED = 'false'
+Set-Location backend
+.\mvnw.cmd test
+.\mvnw.cmd -Pmysql-it verify
+```
+
+`BBackendIT` 使用可控时钟和局部 C 测试端口。测试覆盖真实会话与 CSRF、线索公开投影、请求回执与版本冲突、100 路任务认领、暂停资格竞争、协作确认与撤回竞争、转派旧键、验收轮次、跨包撤回和合并、提醒边界、审计和 outbox 故障回滚。`BMissingCareIT` 启动没有 C 服务 Bean 的上下文并核对 HTTP 503 与数据回滚。正式 C 档案、附件和 E 通知消费仍需联合验证。
+
+阶段四最终执行结果为基础测试 6 项、真实 MySQL 集成测试 50 项，均通过，0 失败、0 错误、0 跳过。50 项中含 B 后端 10 项、缺少 C 服务测试 1 项、B 迁移 7 项和既有基础集成 32 项。100 路认领由同一启动闸门同时发起，任务只有一名负责人成功，负责人已有三项未结时也无法领取第四项。
+
+测试实例为 MySQL 8.0.46、InnoDB、utf8mb4。应用测试库与两个迁移测试库成功到达 V011。已检查 `backend/target/sar.jar` 中的 workflow、后台任务、对象策略和控制器类，生产包中未发现旧仓储、旧适配桩或测试夹具。
+
+## 阶段五交付清单
+
+| 交付 | 文件或入口 |
+|---|---|
+| 实际 API 与会话 | `frontend/src/api/clue.ts`、`rescue.ts`、`bCommands.ts`，复用公共请求、会话和版本命令。对象编号以字符串传输。写请求失败时保留原键和原请求体，409 刷新记录并保留可复制的提交内容。 |
+| 普通用户 | `#/clue`、`#/clue/report`、`#/clue/mine`。含公开浏览、关注、上报、补充、撤回和终止申请。定位失败会把焦点移回文字地点。 |
+| 有效志愿者 | `#/rescue`、`#/rescue/:taskId`。覆盖任务分组、认领、协作、执行时间线、结果提交。 |
+| 救助管理员 | `#/clue/review`、`#/rescue/manage`、`#/rescue/:taskId`。覆盖审核、候选与合并、关闭和重新组织、指派、转派、验收、取消和优先级。 |
+| 附件接入 | `AttachmentPicker.vue` 验证图片类型和 1～6 张上报照片，预留 C 的上传适配器。未接入正式上传服务时可关联已有附件编号。`AttachmentDownload.vue` 每次通过对象接口重新授权，根据 `attachmentId` 和同源 `downloadPath` 下载。 |
+| 验收 | `frontend/src/api/bCommands.test.ts`、`frontend/e2e/b-rescue.spec.ts`、`backend/src/test/java/cn/edu/sar/BE2EServer.java`、`backend/target/sar.jar`。 |
+
+运行环境为 Windows、Node.js 24.22.3、npm 11.6.2、Java 17 和 MySQL 8.0.46。Playwright 使用 Chromium 内核，在 1366×900 和 390×844 两个视口上测试。B 的端到端场景分别在真实 Spring Boot、会话和 MySQL 环境验证主流程，C 缺失的动物类型与附件绑定通过独立测试夹具提供。测试在上报已成功落库后模拟 503，断言原请求原样重试且仅有一条线索。另通过另一会话先更新真实任务以制造 409，断言最新状态和进度刷新、原结果草稿保留。长文本及可见表单控件的位置纳入宽度检查。
+
+### 浏览器验收复跑
+
+先从仓库根目录执行 `./scripts/build.ps1`。在本地 MySQL 上另建一个 `sar_b_` 开头的空库，设置 `SAR_DB_URL`、`SAR_DB_USER`、`SAR_DB_PASSWORD`。通过 `SAR_BOOTSTRAP_ADMIN_ACCOUNT` 和 `SAR_BOOTSTRAP_ADMIN_PASSWORD` 为测试库创建管理员。可在仓库根目录以测试入口加载统一 JAR，`$bootTest` 为 Maven 本地仓库中的 `spring-boot-test-3.5.16.jar` 绝对路径。
+
+```powershell
+$env:SAR_PORT = '38190'
+$testClasses = (Resolve-Path backend/target/test-classes).Path
+java "-Dloader.path=$testClasses,$bootTest" '-Dloader.main=cn.edu.sar.BE2EServer' -cp backend/target/sar.jar org.springframework.boot.loader.launch.PropertiesLauncher
+```
+
+在另一个终端设置 `SAR_E2E_URL=http://127.0.0.1:38190`、`SAR_E2E_ADMIN_ACCOUNT` 和 `SAR_E2E_ADMIN_PASSWORD`。B 测试夹具中的 `SAR_E2E_B_TYPE_ID` 为 `1`，`SAR_E2E_B_ATTACHMENT_ID` 为 `71`。设置后进入 `frontend` 执行 `npm run test:e2e`。如使用本机 Chromium 浏览器，可通过 `SAR_BROWSER_EXECUTABLE` 指定可执行文件。Java 测试入口和 C 测试夹具均通过外部测试类路径加载，仅用于独立库。
+
+### 2026-12-02 最终验收记录
+
+| 命令 | 实际结果 |
+|---|---|
+| `npm test` | 14 项通过，含 B 专项 5 项。 |
+| `npm run build` | 类型检查及 Vite 生产构建通过。 |
+| `npm run test:e2e` | 20 项通过，1366×900 和 390×844 各 10 项，其中 B 主链路在每个视口各 1 项。 |
+| `./scripts/build.ps1` 和 `./scripts/build.ps1 -WithMysqlTests` | 均成功生成统一 `sar.jar`。最终 JAR 中的 30 个静态文件与 Vue 构建目录和浏览器运行用 JAR 逐字节一致，包内无夹具和旧桩。 |
+| `./mvnw.cmd -Pmysql-it verify` | 在真实 MySQL 8.0.46 上通过 50 项集成测试。最终统一构建再次通过同一套集成测试，0 失败、0 错误、0 跳过。 |
+| `python scripts/check_plan.py` | 通过 40 条需求、21 项验收、10 项质量目标、23 项任务及基线哈希和链接的资料检查。 |
+
+最终 E2E 库有两条已关闭线索和两条已完成任务，Flyway 10 条测试迁移均成功，到 V011。宽度检查和人工截图检查通过。上报重试、结果冲突、结案各有手机及桌面截图，保留在本地工作区 `../.work/b-stage5-evidence`（相对仓库根目录）。
+
+### 待联合验收
+
+| 成员 | 待联调事项 |
+|---|---|
+| A | 评审业务路由注册、角色入口和公共客户端接线，确认正式会话与路由使用一致。 |
+| C | 提供真实动物类别、档案、附件绑定和下载授权，接入上传适配器，并复测跨对象附件授权及验收关联。 |
+| D | 确认 V008、V009、V011 的正式编号和前置顺序，使用 C/E 正式迁移复跑空库安装及从 V005 升级。 |
+| E | 接入 B 的通知事件、审核接收人，并验证取消快照、提醒去重及消息跳转重新授权。 |

@@ -1,6 +1,7 @@
 import type { RouteRecordRaw } from 'vue-router'
+import { rescueRoutes } from './rescue'
 
-// 各模块在此目录添加自己的路由文件。当前页面只介绍分工，不提供未实现的业务操作。
+// 已接入的业务模块从各自的路由文件加载。
 export const businessModules = [
   { path: '/access', title: '账户与访问', owner: 'A', number: '01', description: '注册登录、角色权限与志愿者资格。' },
   { path: '/clue', title: '救助线索', owner: 'B', number: '02', description: '线索上报、核实、合并与进展查询。' },
@@ -11,8 +12,9 @@ export const businessModules = [
   { path: '/operations', title: '消息与运营', owner: 'A / E', number: '07', description: '消息、举报、统计及操作追溯。' },
 ] as const
 
-export const businessRoutes: RouteRecordRaw[] = businessModules.map(module => ({
+const shellRoutes: RouteRecordRaw[] = businessModules.filter(module => module.path !== '/clue' && module.path !== '/rescue').map(module => ({
   path: module.path,
   component: module.path === '/access' ? () => import('../../views/access/AccountView.vue') : module.path === '/operations' ? () => import('../../views/operations/OperationsView.vue') : () => import('../../views/ModuleView.vue'),
   meta: { ...module },
 }))
+export const businessRoutes: RouteRecordRaw[] = [...shellRoutes, ...rescueRoutes]
