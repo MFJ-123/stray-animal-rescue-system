@@ -44,7 +44,7 @@ public class TaskProgressRepository {
     public Optional<Progress> findLatestResult(long taskId) {
         return jdbc.sql("""
             SELECT * FROM task_progress WHERE task_id = ? AND kind = 'RESULT_SUBMITTED'
-            ORDER BY created_at DESC, id DESC LIMIT 1
+            ORDER BY id DESC LIMIT 1
             """).param(taskId).query(this::map).optional();
     }
 

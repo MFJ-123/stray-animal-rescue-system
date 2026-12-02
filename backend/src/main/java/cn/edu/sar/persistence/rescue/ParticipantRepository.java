@@ -64,6 +64,13 @@ public class ParticipantRepository {
             .param(taskId).query(Long.class).single();
     }
 
+    public List<Long> findCollaborationResponsibilities(long userId) {
+        return jdbc.sql("""
+            SELECT p.task_id FROM participant p JOIN rescue_task t ON t.id = p.task_id
+            WHERE p.user_id = ? AND p.state = 'ACTIVE' AND t.open_clue_id IS NOT NULL ORDER BY p.task_id
+            """).param(userId).query(Long.class).list();
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public long insert(long taskId, long userId, Instant now) {
         var key = new GeneratedKeyHolder();

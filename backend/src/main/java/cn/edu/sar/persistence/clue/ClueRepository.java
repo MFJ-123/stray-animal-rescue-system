@@ -64,6 +64,24 @@ public class ClueRepository {
         return jdbc.sql("SELECT id FROM clue WHERE master_id = ? ORDER BY id").param(masterId).query(Long.class).list();
     }
 
+    public List<Long> findIdsByRegion(String region) {
+        return jdbc.sql("SELECT id FROM clue WHERE region = ? ORDER BY id").param(region).query(Long.class).list();
+    }
+
+    public record CluePage(List<Clue> items, long total) {}
+
+    public CluePage list(Long reporterId, State state, int page, int size) {
+        var where = new StringBuilder(" FROM clue WHERE 1=1");
+        var args = new ArrayList<Object>();
+        if (reporterId != null) { where.append(" AND reporter_id = ?"); args.add(reporterId); }
+        if (state != null) { where.append(" AND state = ?"); args.add(state.name()); }
+        long total = jdbc.sql("SELECT COUNT(*)" + where).params(args).query(Long.class).single();
+        args.add(size);
+        args.add((long) (page - 1) * size);
+        return new CluePage(jdbc.sql("SELECT *" + where + " ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?")
+            .params(args).query(ClueRepository::mapClue).list(), total);
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public long insert(long reporterId, Details details, Instant now) {
         var key = new GeneratedKeyHolder();

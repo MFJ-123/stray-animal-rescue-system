@@ -28,6 +28,7 @@ public class RescueTaskRepository {
     public record StateChange(State state, Long ownerId, String resultKind, Instant openSince, Instant completedAt) {}
     public record OpenTask(long taskId, long clueId, Long ownerId, State state, long version) {}
     public record ReminderCandidate(long taskId, long clueId) {}
+    public record TaskPage(List<Task> items, long total) {}
 
     private final JdbcClient jdbc;
 
@@ -69,6 +70,43 @@ public class RescueTaskRepository {
             SELECT COUNT(*) FROM rescue_task
             WHERE owner_id = ? AND state IN ('OPEN', 'CLAIMED', 'IN_PROGRESS', 'PENDING_ACCEPTANCE')
             """).param(ownerId).query(Long.class).single();
+    }
+
+    public List<Long> findOwnedResponsibilities(long ownerId) {
+        return jdbc.sql("""
+            SELECT id FROM rescue_task WHERE owner_id = ? AND open_clue_id IS NOT NULL ORDER BY id
+            """).param(ownerId).query(Long.class).list();
+    }
+
+    public TaskPage list(String scope, long actorId, State state, String priority,
+                         List<Long> clueIds, boolean latest, int page, int size) {
+        StringBuilder where = new StringBuilder(" FROM rescue_task t WHERE 1=1");
+        var args = new java.util.ArrayList<Object>();
+        switch (scope) {
+            case "available" -> where.append("""
+                 AND (t.state = 'OPEN' OR (t.state IN ('CLAIMED','IN_PROGRESS') AND t.collaborator_limit > 0))
+                """);
+            case "mine" -> {
+                where.append(" AND (t.owner_id = ? OR EXISTS (SELECT 1 FROM participant p WHERE p.task_id=t.id AND p.user_id=?))");
+                args.add(actorId);
+                args.add(actorId);
+            }
+            case "admin" -> { }
+            default -> throw new IllegalArgumentException("Unknown task scope");
+        }
+        if (state != null) { where.append(" AND t.state = ?"); args.add(state.name()); }
+        if (priority != null) { where.append(" AND t.priority = ?"); args.add(priority); }
+        if (clueIds != null) {
+            if (clueIds.isEmpty()) return new TaskPage(List.of(), 0);
+            where.append(" AND t.clue_id IN (").append(String.join(",", java.util.Collections.nCopies(clueIds.size(), "?"))).append(")");
+            args.addAll(clueIds);
+        }
+        long total = jdbc.sql("SELECT COUNT(*)" + where).params(args).query(Long.class).single();
+        args.add(size);
+        args.add((long) (page - 1) * size);
+        String order = latest ? "t.updated_at DESC, t.id DESC" : "t.priority ASC, t.created_at DESC, t.id DESC";
+        return new TaskPage(jdbc.sql("SELECT t.*" + where + " ORDER BY " + order + " LIMIT ? OFFSET ?")
+            .params(args).query(RescueTaskRepository::map).list(), total);
     }
 
     public List<ReminderCandidate> findReminderCandidates(Instant now, int limit) {
