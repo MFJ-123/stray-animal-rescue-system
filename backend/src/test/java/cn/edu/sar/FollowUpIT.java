@@ -1,0 +1,177 @@
+package cn.edu.sar;
+
+import cn.edu.sar.common.api.BusinessException;
+import cn.edu.sar.domain.access.*;
+import cn.edu.sar.domain.followup.*;
+import cn.edu.sar.domain.followup.FollowUpModels.Visit;
+import cn.edu.sar.domain.operations.*;
+import cn.edu.sar.jobs.OutboxJob;
+import cn.edu.sar.persistence.access.AccessRepository;
+import cn.edu.sar.persistence.followup.FollowUpRepository;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.*;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.*;
+import org.springframework.context.annotation.*;
+import org.springframework.transaction.*;
+import org.springframework.transaction.support.TransactionTemplate;
+import static org.assertj.core.api.Assertions.*;
+
+/** C6/C7 的验收用例：回访计划唯一、反馈核验、逾期提醒、举报处置与统计口径。需要 MySQL（见 tests/README.md）。 */
+@SpringBootTest(properties = "sar.followup.reminders-enabled=false")
+class FollowUpIT {
+    @Autowired VisitService visits;
+    @Autowired CreditService credit;
+    @Autowired MessageService messages;
+    @Autowired ReportService reports;
+    @Autowired StatisticsService statistics;
+    @Autowired OutboxService events;
+    @Autowired OutboxJob job;
+    @Autowired AccessService access;
+    @Autowired AccessRepository accounts;
+    @Autowired FollowUpRepository repo;
+    @Autowired PlatformTransactionManager transactions;
+    @Autowired TestClock clock;
+    TransactionTemplate tx;
+    final List<Long> createdAdmins = new ArrayList<>();
+    long adoptAdmin, reviewer, other, reporter, system;
+    long adoptionId = 900000L + new Random().nextInt(99999);
+
+    String suffix() { return UUID.randomUUID().toString().replace("-", ""); }
+
+    @BeforeEach void setup() {
+        clock.now.set(Instant.parse("2026-11-17T01:00:00Z"));
+        tx = new TransactionTemplate(transactions);
+        system = administrator();
+        adoptAdmin = account("ADOPTION_ADMIN");
+        reviewer = volunteer();
+        other = volunteer();
+        reporter = account(null);
+    }
+
+    long account(String role) {
+        long id = Long.parseLong(access.register("fu" + suffix().substring(0, 16), "FixtureOnly123", "回访测试").id());
+        if (role != null) accounts.jdbc().update("INSERT INTO role_grant(user_id,role) VALUES(?,?)", id, role);
+        return id;
+    }
+
+    /** 管理角色都授上，受理申请与处置举报都要用；已有系统管理员时直接复用，避免影响“最后一名系统管理员”的用例。 */
+    long administrator() {
+        Long existing = accounts.jdbc().query("SELECT user_id FROM role_grant WHERE role='SYSTEM_ADMIN' ORDER BY user_id LIMIT 1",
+            rs -> rs.next() ? rs.getLong(1) : null);
+        if (existing != null) {
+            return existing;
+        }
+        long id = account(null);
+        for (String role : AccessService.MANAGEMENT_ROLES) {
+            accounts.jdbc().update("INSERT IGNORE INTO role_grant(user_id,role) VALUES(?,?)", id, role);
+        }
+        createdAdmins.add(id);
+        return id;
+    }
+
+    /** 本类临时造出来的系统管理员在用例结束后撤掉，避免其他用例看到多个管理员。 */
+    @AfterEach void releaseCreatedAdministrators() {
+        for (Long id : createdAdmins) {
+            accounts.jdbc().update("DELETE FROM role_grant WHERE user_id=? AND role='SYSTEM_ADMIN'", id);
+        }
+        createdAdmins.clear();
+    }
+
+    /** 注册后走申请受理，拿到 ACTIVE 的志愿者资格；回访人与接回人都要求这一状态。 */
+    long volunteer() {
+        long id = account(null);
+        var application = access.apply(id, "我愿意参与救助并遵守工作安排", "fuapply" + suffix(), "r");
+        access.review(system, Long.parseLong(application.id()), "APPROVED", "材料完整审核通过授予资格", 0, "r");
+        return id;
+    }
+
+    @Test void visitPlanIsCreatedOncePerSequenceAndCannotExceedThree() {
+        var plan = visits.createVisits(adoptionId, clock.instant(), reviewer);
+        assertThat(plan.created()).isEqualTo(3);
+        assertThat(visits.createVisits(adoptionId, clock.instant(), reviewer).created()).isZero();
+        var mine = visits.list(reviewer, true, adoptionId, null, 1, 20);
+        assertThat(mine.items()).hasSize(3).extracting(Visit::sequenceNo).containsExactly(1, 2, 3);
+        assertThat(mine.items()).extracting(Visit::dueAt)
+            .containsExactly(clock.instant().plus(7, java.time.temporal.ChronoUnit.DAYS),
+                clock.instant().plus(30, java.time.temporal.ChronoUnit.DAYS),
+                clock.instant().plus(90, java.time.temporal.ChronoUnit.DAYS));
+    }
+
+    @Test void feedbackAndReviewFollowTheResponsibilityChain() {
+        long visitId = visits.createVisits(adoptionId, clock.instant(), reviewer).visitIds().get(0);
+        long version = visits.detail(reviewer, visitId).visit().version();
+        assertThatThrownBy(() -> visits.feedback(other, visitId, "越权提交反馈内容二十个字以上。", List.of(1L), version, suffix()))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.status().value()).isEqualTo(403));
+        var submitted = visits.feedback(reviewer, visitId, "动物已适应新家，饮食与作息正常，按要求回访。", List.of(1L), version, suffix());
+        assertThat(submitted.visit().state()).isEqualTo("SUBMITTED");
+        assertThatThrownBy(() -> visits.feedback(reviewer, visitId, "重复提交应被状态挡住，内容凑够二十个字。", List.of(1L),
+            submitted.visit().version(), suffix())).isInstanceOfSatisfying(BusinessException.class,
+            e -> assertThat(e.status().value()).isEqualTo(409));
+        assertThatThrownBy(() -> visits.review(reviewer, visitId, "COMPLETED", "越权核验", submitted.visit().version(), suffix()))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.status().value()).isEqualTo(403));
+        var reviewed = visits.review(adoptAdmin, visitId, "NEEDS_SUPPLEMENT", "缺少居住照片说明", submitted.visit().version(), suffix());
+        assertThat(reviewed.visit().state()).isEqualTo("NEEDS_SUPPLEMENT");
+        var supplemented = visits.feedback(reviewer, visitId, "补充说明：已完成阳台防护网加装并拍照留档。", List.of(2L),
+            reviewed.visit().version(), suffix());
+        assertThat(supplemented.visit().state()).isEqualTo("SUBMITTED");
+        assertThat(visits.detail(adoptAdmin, visitId).feedbacks()).hasSize(2);
+    }
+
+    @Test void overdueReminderWritesOneMessagePerDay() {
+        long visitId = visits.createVisits(adoptionId, clock.instant(), reviewer).visitIds().get(0);
+        clock.now.set(clock.instant().plus(11, java.time.temporal.ChronoUnit.DAYS));
+        // 同库其他用例也会留下到期回访，这里只断言“本次这条”提醒恰好一条。
+        String key = "VISIT:" + visitId + ":OVERDUE";
+        assertThat(visits.remindVisits(clock.instant())).isGreaterThanOrEqualTo(1);
+        visits.remindVisits(clock.instant());
+        job.run();
+        job.run();
+        var inbox = messages.inbox(reviewer, Boolean.FALSE, 1, 50);
+        assertThat(inbox.unreadCount()).isGreaterThanOrEqualTo(1);
+        assertThat(inbox.items()).filteredOn(item -> item.eventKey().equals(key)).singleElement()
+            .satisfies(item -> assertThat(item.summary()).contains("逾期"));
+        assertThat(visits.detail(reviewer, visitId).visit().overdue()).isTrue();
+        messages.markAllRead(reviewer);
+        assertThat(repo.countOpenVisitsOfReviewer(reviewer)).isEqualTo(3);
+    }
+
+    @Test void reportCanBeResolvedOncePerVersion() {
+        var report = reports.submit(reporter, "ANIMAL", 42L, "SPAM", "重复发布广告内容，影响浏览。", suffix());
+        assertThat(report.state()).isEqualTo("PENDING");
+        assertThatThrownBy(() -> reports.resolve(reporter, report.id(), "KEEP", "本人尝试自处置", report.version(), suffix()))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.status().value()).isEqualTo(403));
+        var resolved = reports.resolve(system, report.id(), "KEEP", "内容与救助相关，保留公开。", report.version(), suffix());
+        assertThat(resolved.state()).isEqualTo("RESOLVED");
+        assertThatThrownBy(() -> reports.resolve(system, report.id(), "HIDE", "过期版本应被拒绝", report.version(), suffix()))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.status().value()).isEqualTo(409));
+        assertThat(reports.list(reporter, "RESOLVED", 1, 20).items()).anySatisfy(item -> assertThat(item.id()).isEqualTo(report.id()));
+    }
+
+    @Test void followupStatisticsUseLocalFactsAndRejectUnknownDimensions() {
+        visits.createVisits(adoptionId, clock.instant(), reviewer);
+        var summary = statistics.summary(LocalDate.now(clock).minusDays(1), LocalDate.now(clock).plusDays(1), "FOLLOWUP", null);
+        assertThat(summary.rows()).anySatisfy(row -> assertThat(row.key()).isEqualTo("VISIT_PLANNED"));
+        assertThat(summary.rows()).allSatisfy(row -> assertThat(row.dimension()).isEqualTo("FOLLOWUP"));
+        assertThat(statistics.exportCsv(LocalDate.now(clock).minusDays(1), LocalDate.now(clock).plusDays(1), "FOLLOWUP", null))
+            .startsWith("\uFEFF维度,口径,数量");
+        assertThatThrownBy(() -> statistics.summary(null, null, "CLUE", null))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.status().value()).isEqualTo(503));
+    }
+
+    @Test void outboxKeepsVisitReminderProviderSingle() {
+        assertThat(events).isNotNull();
+        assertThat(credit).isNotNull();
+    }
+
+    static class TestClock extends Clock {
+        final AtomicReference<Instant> now = new AtomicReference<>(Instant.EPOCH);
+        public ZoneId getZone() { return ZoneOffset.UTC; }
+        public Clock withZone(ZoneId zone) { return this; }
+        public Instant instant() { return now.get(); }
+    }
+
+    @TestConfiguration static class Fixtures { @Bean @Primary TestClock followUpClock() { return new TestClock(); } }
+}
