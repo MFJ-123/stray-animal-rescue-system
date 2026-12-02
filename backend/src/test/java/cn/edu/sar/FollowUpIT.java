@@ -3,6 +3,7 @@ package cn.edu.sar;
 import cn.edu.sar.common.api.BusinessException;
 import cn.edu.sar.domain.access.*;
 import cn.edu.sar.domain.followup.*;
+import cn.edu.sar.domain.followup.AdoptionFacts.Adoption;
 import cn.edu.sar.domain.followup.FollowUpModels.Visit;
 import cn.edu.sar.domain.operations.*;
 import cn.edu.sar.jobs.OutboxJob;
@@ -10,6 +11,7 @@ import cn.edu.sar.persistence.access.AccessRepository;
 import cn.edu.sar.persistence.followup.FollowUpRepository;
 import java.time.*;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,6 +25,7 @@ import static org.assertj.core.api.Assertions.*;
 @SpringBootTest(properties = "sar.followup.reminders-enabled=false")
 class FollowUpIT {
     @Autowired VisitService visits;
+    @Autowired ReturnService returns;
     @Autowired CreditService credit;
     @Autowired MessageService messages;
     @Autowired ReportService reports;
@@ -34,9 +37,10 @@ class FollowUpIT {
     @Autowired FollowUpRepository repo;
     @Autowired PlatformTransactionManager transactions;
     @Autowired TestClock clock;
+    @Autowired FakeAdoptions adoptions;
     TransactionTemplate tx;
     final List<Long> createdAdmins = new ArrayList<>();
-    long adoptAdmin, reviewer, other, reporter, system;
+    long adoptAdmin, reviewer, other, reporter, system, adopter;
     long adoptionId = 900000L + new Random().nextInt(99999);
 
     String suffix() { return UUID.randomUUID().toString().replace("-", ""); }
@@ -49,6 +53,8 @@ class FollowUpIT {
         reviewer = volunteer();
         other = volunteer();
         reporter = account(null);
+        adopter = account(null);
+        adoptions.adopt(adoptionId, 4200L + new Random().nextInt(999), adopter, clock.instant());
     }
 
     long account(String role) {
@@ -100,24 +106,70 @@ class FollowUpIT {
                 clock.instant().plus(90, java.time.temporal.ChronoUnit.DAYS));
     }
 
+    /** 需求 0034：当前领养人提交反馈，领养管理员或被指定的有效志愿者核验；两类无关账户都被拒绝。 */
     @Test void feedbackAndReviewFollowTheResponsibilityChain() {
         long visitId = visits.createVisits(adoptionId, clock.instant(), reviewer).visitIds().get(0);
         long version = visits.detail(reviewer, visitId).visit().version();
         assertThatThrownBy(() -> visits.feedback(other, visitId, "越权提交反馈内容二十个字以上。", List.of(1L), version, suffix()))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.status().value()).isEqualTo(403));
-        var submitted = visits.feedback(reviewer, visitId, "动物已适应新家，饮食与作息正常，按要求回访。", List.of(1L), version, suffix());
+        assertThatThrownBy(() -> visits.feedback(reviewer, visitId, "回访人替领养人提交反馈，应被拒绝。", List.of(1L), version, suffix()))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.status().value()).isEqualTo(403));
+        var submitted = visits.feedback(adopter, visitId, "动物已适应新家，饮食与作息正常，按要求回访。", List.of(1L), version, suffix());
         assertThat(submitted.visit().state()).isEqualTo("SUBMITTED");
-        assertThatThrownBy(() -> visits.feedback(reviewer, visitId, "重复提交应被状态挡住，内容凑够二十个字。", List.of(1L),
+        assertThatThrownBy(() -> visits.feedback(adopter, visitId, "重复提交应被状态挡住，内容凑够二十个字。", List.of(1L),
             submitted.visit().version(), suffix())).isInstanceOfSatisfying(BusinessException.class,
             e -> assertThat(e.status().value()).isEqualTo(409));
-        assertThatThrownBy(() -> visits.review(reviewer, visitId, "COMPLETED", "越权核验", submitted.visit().version(), suffix()))
+        assertThatThrownBy(() -> visits.review(adopter, visitId, "COMPLETED", "领养人不能核验自己的反馈", submitted.visit().version(), suffix()))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.status().value()).isEqualTo(403));
-        var reviewed = visits.review(adoptAdmin, visitId, "NEEDS_SUPPLEMENT", "缺少居住照片说明", submitted.visit().version(), suffix());
+        assertThatThrownBy(() -> visits.review(other, visitId, "COMPLETED", "未被指派的志愿者不能核验", submitted.visit().version(), suffix()))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.status().value()).isEqualTo(403));
+        var reviewed = visits.review(reviewer, visitId, "NEEDS_SUPPLEMENT", "缺少居住照片说明", submitted.visit().version(), suffix());
         assertThat(reviewed.visit().state()).isEqualTo("NEEDS_SUPPLEMENT");
-        var supplemented = visits.feedback(reviewer, visitId, "补充说明：已完成阳台防护网加装并拍照留档。", List.of(2L),
+        var supplemented = visits.feedback(adopter, visitId, "补充说明：已完成阳台防护网加装并拍照留档。", List.of(2L),
             reviewed.visit().version(), suffix());
         assertThat(supplemented.visit().state()).isEqualTo("SUBMITTED");
+        assertThat(visits.review(adoptAdmin, visitId, "COMPLETED", "管理员核验通过", supplemented.visit().version(), suffix())
+            .visit().state()).isEqualTo("COMPLETED");
         assertThat(visits.detail(adoptAdmin, visitId).feedbacks()).hasSize(2);
+    }
+
+    /** 只有本人与领养管理员能查信用记录，系统管理角色也不得越权（TC-21）。 */
+    @Test void creditHistoryIsLimitedToOwnerAndAdoptionAdministrator() {
+        credit.decide(adoptAdmin, adopter, 4200L, adoptionId, "MANUAL", 7L, "动物健康状态与交接记录不符",
+            "LIMITED", 0, suffix());
+        var systemOnly = account("SYSTEM_ADMIN");
+        assertThatThrownBy(() -> credit.ofUser(systemOnly, adopter))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.status().value()).isEqualTo(403));
+        assertThat(credit.ofUser(adopter, adopter)).isNotEmpty();
+        assertThat(credit.ofUser(adoptAdmin, adopter)).isNotEmpty();
+    }
+
+    /** 同一份复核只能有一个最终结论：第二名管理员再提交就被拒。 */
+    @Test void reviewAcceptsOnlyOneFinalConclusion() {
+        var limited = credit.decide(adoptAdmin, adopter, 4200L, adoptionId, "MANUAL", 11L, "重复提交不实材料",
+            "LIMITED", 0, suffix());
+        var review = credit.reviewDecision(adopter, limited.id(), null, "材料由他人代填，申请复核", 0, suffix());
+        assertThat(review.state()).isEqualTo("REVIEW");
+        var decided = credit.reviewDecision(adoptAdmin, review.id(), "LIMITED", "维持限制", 0, suffix());
+        assertThat(decided.state()).isEqualTo("LIMITED");
+        assertThatThrownBy(() -> credit.reviewDecision(adoptAdmin, review.id(), "CLEARED", "另一名管理员试图解除", 0, suffix()))
+            .isInstanceOfSatisfying(BusinessException.class, e -> {
+                assertThat(e.status().value()).isEqualTo(409);
+                assertThat(e.code()).isEqualTo("REVIEW_ALREADY_DECIDED");
+            });
+    }
+
+    /** 需求 0031「本人可撤销」：他人不能撤销，已接回的不能再撤销，撤销后记录保留。 */
+    @Test void returnRequestCanBeWithdrawnByAdopterOnly() {
+        var request = returns.request(adopter, adoptionId, "家中老人过敏，无法继续照护", suffix());
+        assertThat(request.state()).isEqualTo("PENDING");
+        assertThatThrownBy(() -> returns.withdraw(other, request.id(), "他人尝试撤销", request.version(), suffix()))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.status().value()).isEqualTo(403));
+        var withdrawn = returns.withdraw(adopter, request.id(), "已与救助站沟通，继续照护", request.version(), suffix());
+        assertThat(withdrawn.state()).isEqualTo("CANCELLED");
+        assertThatThrownBy(() -> returns.withdraw(adopter, request.id(), "重复撤销", withdrawn.version(), suffix()))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.status().value()).isEqualTo(409));
+        assertThat(returns.list(adopter, "CANCELLED", 1, 20).items()).anySatisfy(item -> assertThat(item.id()).isEqualTo(request.id()));
     }
 
     @Test void overdueReminderWritesOneMessagePerDay() {
@@ -173,5 +225,36 @@ class FollowUpIT {
         public Instant instant() { return now.get(); }
     }
 
-    @TestConfiguration static class Fixtures { @Bean @Primary TestClock followUpClock() { return new TestClock(); } }
+    /** D 的领养模块尚未合入，这里用内存替身提供“某领养属于谁”的事实，供回访反馈与退养撤销判权限。 */
+    static class FakeAdoptions implements AdoptionFacts {
+        final Map<Long, Adoption> rows = new ConcurrentHashMap<>();
+        void adopt(long id, long animalId, long userId, Instant effectiveAt) {
+            rows.put(id, new Adoption(id, animalId, userId, effectiveAt, null, null, "小白", "领养人"));
+        }
+        public Adoption find(long adoptionId) { return rows.get(adoptionId); }
+        public List<Long> idsOf(long userId) {
+            return rows.values().stream().filter(value -> value.userId() == userId).map(Adoption::id).toList();
+        }
+        public List<Adoption> history(long animalId, Long adoptionId, Instant from, Instant to, int offset, int limit) {
+            return rows.values().stream()
+                .filter(value -> adoptionId == null || value.id() == adoptionId)
+                .filter(value -> animalId <= 0 || value.animalId() == animalId)
+                .skip(offset).limit(limit).toList();
+        }
+        public long countHistory(long animalId, Long adoptionId, Instant from, Instant to) {
+            return history(animalId, adoptionId, from, to, 0, Integer.MAX_VALUE).size();
+        }
+        public void end(long adoptionId, String cause, long sourceId) {
+            Adoption value = rows.get(adoptionId);
+            if (value != null && value.active()) {
+                rows.put(adoptionId, new Adoption(value.id(), value.animalId(), value.userId(), value.effectiveAt(),
+                    Instant.now(), cause, value.animalName(), value.adopterNickname()));
+            }
+        }
+    }
+
+    @TestConfiguration static class Fixtures {
+        @Bean @Primary TestClock followUpClock() { return new TestClock(); }
+        @Bean @Primary FakeAdoptions fakeAdoptions() { return new FakeAdoptions(); }
+    }
 }

@@ -4,6 +4,7 @@ import cn.edu.sar.common.api.BusinessException;
 import cn.edu.sar.common.api.Versions;
 import cn.edu.sar.common.security.CurrentAccess;
 import cn.edu.sar.domain.access.AccessModels.Page;
+import cn.edu.sar.domain.followup.AdoptionFacts.Adoption;
 import cn.edu.sar.domain.followup.FollowUpModels.*;
 import cn.edu.sar.domain.operations.*;
 import cn.edu.sar.persistence.followup.FollowUpRepository;
@@ -22,8 +23,11 @@ public class VisitService {
     private final CurrentAccess access;
     private final AuditWriter audits;
     private final OutboxService events;
-    public VisitService(FollowUpRepository repo, Clock clock, CurrentAccess access, AuditWriter audits, OutboxService events) {
+    private final List<AdoptionFacts> adoptions;
+    public VisitService(FollowUpRepository repo, Clock clock, CurrentAccess access, AuditWriter audits, OutboxService events,
+                        List<AdoptionFacts> adoptions) {
         this.repo = repo; this.clock = clock; this.access = access; this.audits = audits; this.events = events;
+        this.adoptions = adoptions;
     }
     /** 交接成功后调用；重复触发只返回既有三条计划。reviewerId 为空表示由领养管理员执行。 */
     @Transactional
@@ -56,10 +60,12 @@ public class VisitService {
         }
         return queued;
     }
+    /** 反馈由当前领养人提交（SAR-SYS-0034）；指定的回访人负责核验，不代填反馈。 */
     @Transactional
     public VisitDetail feedback(long actor, long visitId, String detail, List<Long> attachments, long expectedVersion, String requestId) {
         Visit visit = required(repo.visit(visitId, true));
-        if (!Objects.equals(visit.reviewerId(), actor)) throw new BusinessException(HttpStatus.FORBIDDEN, "NOT_VISITOR", "只有被指定的回访人可以提交反馈");
+        Adoption adoption = adopterOf(visit.adoptionId());
+        if (adoption.userId() != actor) throw new BusinessException(HttpStatus.FORBIDDEN, "NOT_ADOPTER", "只有当前领养人可以提交回访反馈");
         if (!Set.of("PLANNED", "NEEDS_SUPPLEMENT").contains(visit.state())) throw new BusinessException(HttpStatus.CONFLICT, "VISIT_STATE", "该回访当前不接受新的反馈，请刷新查看");
         Versions.require(expectedVersion, visit.version());
         Feedback previous = repo.latestFeedback(visitId);
@@ -70,10 +76,11 @@ public class VisitService {
             "visitId", Long.toString(visitId), "feedbackId", Long.toString(feedbackId)));
         return detail(actor, visitId);
     }
+    /** 核验由领养管理员或被指定的有效志愿者办理（SAR-SYS-0034）。 */
     @Transactional
     public VisitDetail review(long actor, long visitId, String decision, String opinion, long expectedVersion, String requestId) {
-        access.requireRole(actor, "ADOPTION_ADMIN");
         Visit visit = required(repo.visit(visitId, true));
+        requireReviewer(actor, visit);
         if (!visit.state().equals("SUBMITTED")) throw new BusinessException(HttpStatus.CONFLICT, "VISIT_STATE", "该回访不在待核验状态，请刷新查看");
         Versions.require(expectedVersion, visit.version());
         Feedback latest = repo.latestFeedback(visitId);
@@ -103,17 +110,45 @@ public class VisitService {
     }
     public boolean mayRead(long actor, Visit visit) {
         if (Objects.equals(visit.reviewerId(), actor)) return true;
+        if (isAdopter(actor, visit.adoptionId())) return true;
         var roles = access.load(actor).roles();
         return roles.contains("ADOPTION_ADMIN") || roles.contains("SYSTEM_ADMIN");
     }
-    /** 幂等重放时复查：只有被指定的回访人才能提交反馈。 */
+    /** 幂等重放时复查：只有当前领养人才能提交反馈。 */
     public void assertCanFeedback(long actor, long visitId) {
         Visit visit = required(repo.visit(visitId, false));
-        if (!Objects.equals(visit.reviewerId(), actor))
-            throw new BusinessException(HttpStatus.FORBIDDEN, "NOT_VISITOR", "只有被指定的回访人可以提交反馈");
+        if (!isAdopter(actor, visit.adoptionId()))
+            throw new BusinessException(HttpStatus.FORBIDDEN, "NOT_ADOPTER", "只有当前领养人可以提交回访反馈");
     }
-    /** 幂等重放时复查：核验只属于领养管理员。 */
-    public void assertCanReview(long actor) { access.requireRole(actor, "ADOPTION_ADMIN"); }
+    /** 幂等重放时复查：核验只属于领养管理员或被指定的有效志愿者。 */
+    public void assertCanReview(long actor, long visitId) { requireReviewer(actor, required(repo.visit(visitId, false))); }
+    /** 判断某人是否为该领养的当前领养人；领养模块未接入时按“不是”处理，由后续查询给出可读提示。 */
+    public boolean isAdopter(long actor, long adoptionId) {
+        Adoption adoption = adoptionOrNull(adoptionId);
+        return adoption != null && adoption.userId() == actor;
+    }
+    /** 判断某人是否为该回访被指定的、仍然有效的志愿者。 */
+    public boolean isAssignee(long actor, Visit visit) {
+        return visit.reviewerId() != null && visit.reviewerId() == actor
+            && access.load(actor).volunteerState().equals("ACTIVE");
+    }
+    private void requireReviewer(long actor, Visit visit) {
+        if (access.load(actor).roles().contains("ADOPTION_ADMIN")) return;
+        if (isAssignee(actor, visit)) return;
+        throw new BusinessException(HttpStatus.FORBIDDEN, "NOT_REVIEWER", "只有领养管理员或被指定的有效志愿者可以核验回访");
+    }
+    private Adoption adopterOf(long adoptionId) {
+        if (adoptions.isEmpty()) throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "ADOPTION_UNAVAILABLE",
+            "领养模块尚未接入，暂不能提交回访反馈");
+        Adoption adoption = adoptionOrNull(adoptionId);
+        if (adoption == null) throw new BusinessException(HttpStatus.NOT_FOUND, "ADOPTION_NOT_FOUND", "领养关系不存在");
+        if (adoption.endedAt() != null) throw new BusinessException(HttpStatus.CONFLICT, "ADOPTION_ENDED", "该领养关系已经结束，无法提交回访反馈");
+        return adoption;
+    }
+    private Adoption adoptionOrNull(long adoptionId) {
+        if (adoptions.isEmpty()) return null;
+        return adoptions.get(0).find(adoptionId);
+    }
     /** 供对象权限策略复用，不改变当前登录身份。 */
     public Visit find(long visitId) { return repo.visit(visitId, false); }
     private static Visit required(Visit visit) {

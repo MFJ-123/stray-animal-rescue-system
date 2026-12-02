@@ -140,7 +140,10 @@ public class FollowUpRepository {
     public void receiveReturn(long id, long receiverId, Instant now) {
         jdbc.update("UPDATE return_case SET state='RECEIVED',receiver_id=?,received_at=?,version=version+1 WHERE id=?", receiverId, at(now), id);
     }
-
+    /** 撤销只改状态，不删行：领养人撤销过的申请仍留在历史里。 */
+    public void cancelReturn(long id) {
+        jdbc.update("UPDATE return_case SET state='CANCELLED',version=version+1 WHERE id=?", id);
+    }
     private final RowMapper<CreditEvent> eventMapper = (r, n) -> new CreditEvent(r.getLong("id"), r.getLong("user_id"),
         r.getLong("animal_id"), r.getLong("adoption_id"), r.getString("source_type"), r.getLong("source_id"),
         r.getString("basis"), instant(r, "created_at"));

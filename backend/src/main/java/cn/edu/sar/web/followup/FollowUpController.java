@@ -34,6 +34,10 @@ public class FollowUpController {
     }
     private long actor(HttpServletRequest request) { return AccessInterceptor.current(request).id(); }
     private Object ok(Object data, HttpServletRequest request) { return ApiResponse.success(data, request); }
+    /** 幂等摘要必须带上路径里的目标编号：换一条记录复用同一请求键时要返回冲突，而不是复用上一条的结果。 */
+    private static Map<String, Object> targeted(long id, Object body) {
+        return Map.of("targetId", Long.toString(id), "body", body);
+    }
 
     @GetMapping("/visits")
     public Object visits(@RequestParam(defaultValue = "true") boolean mine, @RequestParam(required = false) Long adoptionId,
@@ -51,7 +55,7 @@ public class FollowUpController {
     @PostMapping("/visits/{id}/feedback")
     public Object feedback(@PathVariable @Positive long id, @RequestBody @Valid FeedbackRequest input, HttpServletRequest request) {
         long actor = actor(request);
-        var result = commands.execute(actor, "FOLLOWUP.VISIT_FEEDBACK.V1", input.requestKey(), input, VisitDetail.class,
+        var result = commands.execute(actor, "FOLLOWUP.VISIT_FEEDBACK.V1", input.requestKey(), targeted(id, input), VisitDetail.class,
             () -> visitService.assertCanFeedback(actor, id),
             () -> visitService.feedback(actor, id, input.detail(), input.attachmentIds(), input.expectedVersion(), RequestIdFilter.get(request)));
         return ok(result, request);
@@ -59,8 +63,8 @@ public class FollowUpController {
     @PostMapping("/visits/{id}/review")
     public Object review(@PathVariable @Positive long id, @RequestBody @Valid ReviewRequest input, HttpServletRequest request) {
         long actor = actor(request);
-        var result = commands.execute(actor, "FOLLOWUP.VISIT_REVIEW.V1", input.requestKey(), input, VisitDetail.class,
-            () -> visitService.assertCanReview(actor),
+        var result = commands.execute(actor, "FOLLOWUP.VISIT_REVIEW.V1", input.requestKey(), targeted(id, input), VisitDetail.class,
+            () -> visitService.assertCanReview(actor, id),
             () -> visitService.review(actor, id, input.decision(), input.opinion(), input.expectedVersion(), RequestIdFilter.get(request)));
         return ok(result, request);
     }
@@ -75,9 +79,18 @@ public class FollowUpController {
     @PostMapping("/returns/{id}/receive")
     public Object receive(@PathVariable @Positive long id, @RequestBody @Valid ReceiveRequest input, HttpServletRequest request) {
         long actor = actor(request);
-        var result = commands.execute(actor, "FOLLOWUP.RETURN_RECEIVE.V1", input.requestKey(), input, ReturnReceipt.class,
+        var result = commands.execute(actor, "FOLLOWUP.RETURN_RECEIVE.V1", input.requestKey(), targeted(id, input), ReturnReceipt.class,
             () -> returnService.assertCanReceive(actor),
             () -> returnService.receive(actor, id, input.receiverId(), input.basis(), input.expectedVersion(), RequestIdFilter.get(request)));
+        return ok(result, request);
+    }
+    /** 撤销退养申请：文档只写了“本人可撤销”，接口按 /clues/{id}/withdraw 的既有惯例补为 POST /returns/{id}/withdraw。 */
+    @PostMapping("/returns/{id}/withdraw")
+    public Object withdraw(@PathVariable @Positive long id, @RequestBody @Valid WithdrawRequest input, HttpServletRequest request) {
+        long actor = actor(request);
+        var result = commands.execute(actor, "FOLLOWUP.RETURN_WITHDRAW.V1", input.requestKey(), targeted(id, input), ReturnCase.class,
+            () -> returnService.assertCanWithdraw(actor, id),
+            () -> returnService.withdraw(actor, id, input.reason(), input.expectedVersion(), RequestIdFilter.get(request)));
         return ok(result, request);
     }
     @GetMapping("/returns")
@@ -108,7 +121,7 @@ public class FollowUpController {
     @PostMapping("/credit-decisions/{id}/reviews")
     public Object reviewDecision(@PathVariable @Positive long id, @RequestBody @Valid CreditReviewRequest input, HttpServletRequest request) {
         long actor = actor(request);
-        var result = commands.execute(actor, "FOLLOWUP.CREDIT_REVIEW.V1", input.requestKey(), input, CreditDecision.class,
+        var result = commands.execute(actor, "FOLLOWUP.CREDIT_REVIEW.V1", input.requestKey(), targeted(id, input), CreditDecision.class,
             () -> creditService.assertCanReview(actor, id),
             () -> creditService.reviewDecision(actor, id, input.state(), input.reason(), input.expectedVersion(), RequestIdFilter.get(request)));
         return ok(result, request);

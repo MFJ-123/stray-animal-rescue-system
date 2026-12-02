@@ -77,6 +77,11 @@ public class CreditService {
         CreditDecision parent = repo.decision(decisionId, true);
         if (parent == null) throw new BusinessException(HttpStatus.NOT_FOUND, "DECISION_NOT_FOUND", "决定不存在");
         if (!parent.state().equals("REVIEW")) throw new BusinessException(HttpStatus.CONFLICT, "DECISION_STATE", "该决定不在待复核状态");
+        // 锁住原记录后再看是否已有最终结论：两名管理员先后提交“维持”和“解除”时只有一个生效。
+        boolean decided = repo.decisions(parent.eventId()).stream()
+            .anyMatch(value -> value.parentId() != null && value.parentId() == parent.id()
+                && Set.of("LIMITED", "CLEARED").contains(value.state()));
+        if (decided) throw new BusinessException(HttpStatus.CONFLICT, "REVIEW_ALREADY_DECIDED", "该复核已有最终结论，请刷新查看");
         Account user = accounts.find(parent.userId(), true);
         if (user == null) throw new BusinessException(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND", "账户不存在");
         Versions.require(expectedVersion, user.version());
@@ -97,7 +102,8 @@ public class CreditService {
     public void assertCanDecide(long actor) { access.requireRole(actor, "ADOPTION_ADMIN"); }
     public List<CreditDecision> ofUser(long actor, long userId) {
         var roles = access.load(actor).roles();
-        if (actor != userId && !roles.contains("ADOPTION_ADMIN") && !roles.contains("SYSTEM_ADMIN"))
+        // 验收用例 TC-21：查询范围只限本人与领养管理员，系统管理角色不得越权查看他人信用记录。
+        if (actor != userId && !roles.contains("ADOPTION_ADMIN"))
             throw new BusinessException(HttpStatus.FORBIDDEN, "OBJECT_FORBIDDEN", "无权查看他人的信用记录");
         return repo.decisionsOfUser(userId, 50).stream().map(CreditService::decorated).toList();
     }

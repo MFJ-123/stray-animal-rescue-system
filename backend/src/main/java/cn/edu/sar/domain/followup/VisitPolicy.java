@@ -17,12 +17,13 @@ public class VisitPolicy implements ObjectPolicy {
         try { id = Long.parseLong(objectId); } catch (NumberFormatException invalid) { return Decision.deny(); }
         var visit = visits.find(id);
         if (visit == null) return Decision.deny();
-        boolean owner = visit.reviewerId() != null && visit.reviewerId() == actor.id();
+        boolean adopter = visits.isAdopter(actor.id(), visit.adoptionId());
+        boolean assignee = visits.isAssignee(actor.id(), visit);
         boolean admin = actor.roles().contains("ADOPTION_ADMIN") || actor.roles().contains("SYSTEM_ADMIN");
         boolean allowed = switch (action == null ? "" : action) {
-            case "READ" -> owner || admin;
-            case "SUBMIT_FEEDBACK" -> owner;
-            case "REVIEW" -> actor.roles().contains("ADOPTION_ADMIN");
+            case "READ" -> adopter || assignee || admin;
+            case "SUBMIT_FEEDBACK" -> adopter;
+            case "REVIEW" -> actor.roles().contains("ADOPTION_ADMIN") || assignee;
             default -> false;
         };
         return allowed ? Decision.allow(FIELD.toArray(String[]::new)) : Decision.deny();

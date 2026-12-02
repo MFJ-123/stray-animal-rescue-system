@@ -11,6 +11,9 @@ public final class FollowUpCommands {
     public record ReceiveRequest(@Positive long receiverId, @NotBlank @Size(max = 500) String basis,
                                  @PositiveOrZero long expectedVersion,
                                  @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{8,64}") String requestKey) {}
+    /** SAR-SYS-0031 允许当前领养人在实际接回之前撤销退养申请。 */
+    public record WithdrawRequest(@Size(max = 500) String reason, @PositiveOrZero long expectedVersion,
+                                  @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{8,64}") String requestKey) {}
     public record FeedbackRequest(@NotBlank @Size(min = 20, max = 500) String detail,
                                   @NotNull @Size(min = 1, max = 6) List<@Positive Long> attachmentIds,
                                   @PositiveOrZero long expectedVersion,

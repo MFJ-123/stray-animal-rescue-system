@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { errorText, hasRole, refreshMe } from '../../api/access'
 import {
-  dueText, loadHistory, loadReturns, receiveCommand, returnCommand, returnState,
+  dueText, loadHistory, loadReturns, receiveCommand, returnCommand, returnState, withdrawCommand,
   type HistoryEntry, type ReturnCase,
 } from '../../api/followup'
 
@@ -11,7 +11,8 @@ const history = ref<HistoryEntry[]>([]), historyPage = ref(1), historyTotal = re
 const busy = ref(false), error = ref(''), notice = ref('')
 const form = ref({ adoptionId: '', reason: '' })
 const receive = ref({ id: '', receiverId: '', basis: '' })
-let pending: ReturnType<typeof returnCommand> | ReturnType<typeof receiveCommand> | null = null
+const withdraw = ref({ id: '', reason: '' })
+let pending: ReturnType<typeof returnCommand> | ReturnType<typeof receiveCommand> | ReturnType<typeof withdrawCommand> | null = null
 
 async function action(work: () => Promise<void>) {
   if (busy.value) return
@@ -48,6 +49,15 @@ const doReceive = () => action(async () => {
   notice.value = `已完成接回：领养 #${result.data.adoptionId} 于接回时刻结束，动物转入照护中。`
   receive.value = { id: '', receiverId: '', basis: '' }; pending = null; await load()
 })
+const doWithdraw = () => action(async () => {
+  const target = items.value.find(item => item.id === withdraw.value.id)
+  if (!target) throw new Error('请选择待撤销的退养申请')
+  pending ??= withdrawCommand(target.id, withdraw.value.reason.trim(), target.version)
+  await pending.submit()
+  withdraw.value = { id: '', reason: '' }; pending = null
+  notice.value = '退养申请已撤销，领养关系继续有效。'
+  await load()
+})
 onMounted(() => action(async () => { await refreshMe(); await load() }))
 </script>
 <template>
@@ -69,6 +79,7 @@ onMounted(() => action(async () => { await refreshMe(); await load() }))
       <p class="preserve-text">{{ item.reason }}</p>
       <small v-if="item.receivedAt">接回时间 {{ dueText(item.receivedAt) }} · 新照护人 #{{ item.receiverId }}</small>
       <div v-if="item.state === 'PENDING' && hasRole('ADOPTION_ADMIN')"><button class="secondary-button" :disabled="busy" @click="receive = { id: item.id, receiverId: '', basis: '' }">办理接回</button></div>
+      <div v-if="item.state === 'PENDING'"><button class="secondary-button" :disabled="busy" @click="withdraw = { id: item.id, reason: '' }">撤销申请</button></div>
     </article>
     <div class="pagination"><button :disabled="busy || page <= 1" @click="turn(-1)">上一页</button><span>第 {{ page }} 页</span><button :disabled="busy || page * 20 >= total" @click="turn(1)">下一页</button></div>
   </section>
@@ -79,6 +90,14 @@ onMounted(() => action(async () => { await refreshMe(); await load() }))
       <label>新照护人编号<input v-model="receive.receiverId" inputmode="numeric" pattern="[1-9][0-9]*" required /></label>
       <label>接回依据<textarea v-model="receive.basis" required maxlength="500" rows="3" placeholder="交接时间、地点与接收情况，不超过 500 字。" /></label>
       <button class="primary-button" :disabled="busy">确认接回</button>
+    </form>
+  </section>
+  <section v-if="withdraw.id" class="form-panel" aria-label="撤销退养申请">
+    <h2>撤销退养申请 · 退养 #{{ withdraw.id }}</h2>
+    <p class="field-help">只有当前领养人能在实际接回之前撤销；撤销后申请保留为“已撤回”，领养关系继续有效。</p>
+    <form @submit.prevent="doWithdraw">
+      <label>撤销原因<textarea v-model="withdraw.reason" maxlength="500" rows="3" placeholder="例如已与救助站沟通继续照护，不超过 500 字。" /></label>
+      <button class="secondary-button" :disabled="busy">确认撤销</button>
     </form>
   </section>
   <section class="form-panel"><h2>领养历史</h2>

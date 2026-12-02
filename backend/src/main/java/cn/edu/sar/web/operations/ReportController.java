@@ -54,7 +54,8 @@ public class ReportController {
     @PostMapping("/{id}/resolve")
     public Object resolve(@PathVariable @Positive long id, @RequestBody @Valid Resolve input, HttpServletRequest request) {
         long actor = actor(request);
-        var result = commands.execute(actor, "OPERATIONS.REPORT_RESOLVE.V1", input.requestKey(), input, cn.edu.sar.persistence.followup.FollowUpRepository.Report.class,
+        var result = commands.execute(actor, "OPERATIONS.REPORT_RESOLVE.V1", input.requestKey(),
+            java.util.Map.of("targetId", Long.toString(id), "body", input), cn.edu.sar.persistence.followup.FollowUpRepository.Report.class,
             () -> objects.require(actor, "REPORT", Long.toString(id), "MANAGE"),
             () -> reports.resolve(actor, id, input.decision(), input.reason(), input.expectedVersion(), RequestIdFilter.get(request)));
         return ApiResponse.success(result, request);

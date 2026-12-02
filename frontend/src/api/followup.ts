@@ -48,6 +48,9 @@ export const returnCommand = (adoptionId: number, reason: string) =>
   versionedCommand<ReturnCase>('/returns', { adoptionId, reason }, 0)
 export const receiveCommand = (id: string, receiverId: number, basis: string, version: number) =>
   versionedCommand<ReturnReceipt>(`/returns/${id}/receive`, { receiverId, basis }, version)
+/** 撤销退养申请：仅当前领养人、仅在接回之前有效。 */
+export const withdrawCommand = (id: string, reason: string, version: number) =>
+  versionedCommand<ReturnCase>(`/returns/${id}/withdraw`, { reason }, version)
 export const creditCommand = (userId: number, animalId: number, adoptionId: number, sourceType: string, sourceId: number, basis: string, decision: 'LIMITED' | 'CLEARED', version: number) =>
   versionedCommand<CreditDecision>('/credit-decisions', { userId, animalId, adoptionId, sourceType, sourceId, basis, decision }, version)
 export const creditReviewCommand = (id: string, state: 'REVIEW' | 'LIMITED' | 'CLEARED', reason: string, version: number) =>

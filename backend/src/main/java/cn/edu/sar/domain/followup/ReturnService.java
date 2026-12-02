@@ -71,6 +71,23 @@ public class ReturnService {
         messages.deliver(event.eventKey(), adoption.userId(), "退养已办理接回，领养关系于本次接回时结束");
         return new ReturnReceipt(id, currentCase.adoptionId(), receiverId, now, unresolvedVisits);
     }
+    /** 撤销退养申请（SAR-SYS-0031「本人可撤销」）：接回之前由当前领养人办理，记录保留为撤销状态。 */
+    @Transactional
+    public ReturnCase withdraw(long actor, long id, String reason, long expectedVersion, String requestId) {
+        ReturnCase currentCase = repo.returnCase(id, true);
+        if (currentCase == null) throw new BusinessException(HttpStatus.NOT_FOUND, "RETURN_NOT_FOUND", "退养申请不存在");
+        Adoption adoption = adoptionFacts().find(currentCase.adoptionId());
+        if (adoption == null) throw new BusinessException(HttpStatus.NOT_FOUND, "ADOPTION_NOT_FOUND", "领养关系不存在");
+        if (adoption.userId() != actor) throw new BusinessException(HttpStatus.FORBIDDEN, "NOT_ADOPTER", "只有当前领养人可以撤销退养申请");
+        if (!currentCase.state().equals("PENDING"))
+            throw new BusinessException(HttpStatus.CONFLICT, "RETURN_STATE", "该退养申请已经处理，无法撤销");
+        Versions.require(expectedVersion, currentCase.version());
+        repo.cancelReturn(id);
+        audits.append(new AuditWriter.Change(actor, "FOLLOWUP", "RETURN_CASE", id, "RETURN_WITHDRAWN", "PENDING", "CANCELLED", reason, requestId));
+        events.append("RETURN:" + id + ":WITHDRAWN", "RETURN_WITHDRAWN", "RETURN_CASE", id, Map.of(
+            "returnId", Long.toString(id), "adoptionId", Long.toString(currentCase.adoptionId())));
+        return repo.returnCase(id, false);
+    }
     public Page<ReturnCase> list(long actor, String state, int page, int size) {
         var roles = current.load(actor).roles();
         List<Long> scope = null;
@@ -89,6 +106,14 @@ public class ReturnService {
     }
     /** 幂等重放时复查：接回只属于领养管理员。 */
     public void assertCanReceive(long actor) { access.requireRole(actor, "ADOPTION_ADMIN"); }
+    /** 幂等重放时复查：撤销只属于当前领养人，且申请仍待处理。 */
+    public void assertCanWithdraw(long actor, long id) {
+        ReturnCase currentCase = repo.returnCase(id, false);
+        if (currentCase == null) throw new BusinessException(HttpStatus.NOT_FOUND, "RETURN_NOT_FOUND", "退养申请不存在");
+        Adoption adoption = adoptionFacts().find(currentCase.adoptionId());
+        if (adoption == null) throw new BusinessException(HttpStatus.NOT_FOUND, "ADOPTION_NOT_FOUND", "领养关系不存在");
+        if (adoption.userId() != actor) throw new BusinessException(HttpStatus.FORBIDDEN, "NOT_ADOPTER", "只有当前领养人可以撤销退养申请");
+    }
     /** 当前用户可见的待处理退养数，用于工作台摘要。 */
     public long countOpen(long actor) {
         var roles = current.load(actor).roles();
