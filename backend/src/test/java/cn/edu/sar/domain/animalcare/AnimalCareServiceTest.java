@@ -113,7 +113,7 @@ class AnimalCareServiceTest {
 
     @Test
     void refusesCreateWithoutPhotos() {        when(animals.type(1L)).thenReturn(new AnimalType("1", "DOG", "犬"));
-        assertThatThrownBy(() -> service.create(5, 1L, "小黑", "FEMALE", null, "", "", "社区移交", null, 5L,
+        assertThatThrownBy(() -> service.create(5, 1L, "小黑", "FEMALE", null, "", "亲人", "社区移交", null, 5L,
             List.of(), "request-key-2"))
             .isInstanceOfSatisfying(BusinessException.class, failure -> assertThat(failure.code()).isEqualTo("INVALID_ARGUMENT"));
         verify(animals, never()).insertAnimal(anyLong(), any(), anyString(), anyString(), any(), anyString(), anyString(), anyString(), any());
