@@ -49,3 +49,6 @@ sar:
   care:
     reminder-enabled: ${SAR_CARE_REMINDER_ENABLED:true}
     reminder-delay-ms: 1800000
+  adoption:
+    expiry-enabled: ${SAR_ADOPTION_EXPIRY_ENABLED:true}
+    expiry-delay-ms: 60000

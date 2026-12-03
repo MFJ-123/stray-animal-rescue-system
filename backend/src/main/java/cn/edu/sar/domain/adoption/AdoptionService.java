@@ -1,0 +1,309 @@
+package cn.edu.sar.domain.adoption;
+
+import cn.edu.sar.common.api.BusinessException;
+import cn.edu.sar.common.api.Versions;
+import cn.edu.sar.domain.adoption.AdoptionModels.*;
+import cn.edu.sar.domain.operations.AuditWriter;
+import cn.edu.sar.domain.operations.OutboxService;
+import cn.edu.sar.persistence.adoption.AdoptionRepository;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.*;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * C5 领养申请与交接。交接由本服务开启外层事务：先处理到期预留，再改动本包记录，
+ * 审计与 outbox 在同一事务内登记；跨包（A 授权、C 照护、E 回访）由调用方在同一事务中完成。
+ */
+@Service
+public class AdoptionService {
+    /** 预留期 7 个自然日。 */
+    public static final Duration RESERVATION_TTL = Duration.ofDays(7);
+    private static final Set<String> APPLICANT_EDITABLE = Set.of("SUBMITTED", "UNDER_REVIEW");
+
+    private final AdoptionRepository repo;
+    private final AuditWriter audits;
+    private final OutboxService events;
+    private final Clock clock;
+
+    public AdoptionService(AdoptionRepository repo, AuditWriter audits, OutboxService events, Clock clock) {
+        this.repo = repo;
+        this.audits = audits;
+        this.events = events;
+        this.clock = clock;
+    }
+
+    // ---------------------------------------------------------------- 申请
+    @Transactional
+    public ApplicationView submit(long actor, long animalId, String material, String requestId) {
+        requireAnimal(animalId);
+        String text = material(material);
+        Instant now = clock.instant();
+        long id = repo.insertApplication(animalId, actor, text, now);
+        audits.append(new AuditWriter.Change(actor, "ADOPTION", "APPLICATION", id, "SUBMIT",
+            "", "SUBMITTED", "", requestId));
+        events.append("adoption:" + id + ":submitted", "ADOPTION_APPLICATION_SUBMITTED", "ADOPTION_APPLICATION", id,
+            Map.of("applicationId", Long.toString(id), "animalId", Long.toString(animalId), "applicantId", Long.toString(actor)));
+        return view(repo.application(id, false));
+    }
+
+    @Transactional
+    public ApplicationView supplement(long actor, long applicationId, String material, long expectedVersion, String requestId) {
+        ApplicationRow row = owned(applicationId, actor, true);
+        Versions.require(expectedVersion, row.version());
+        if (!APPLICANT_EDITABLE.contains(row.state()))
+            throw new BusinessException(HttpStatus.CONFLICT, "INVALID_STATE", "当前状态不能补充材料");
+        Instant now = clock.instant();
+        repo.updateApplication(applicationId, row.state(), null, row.decisionNote(), material(material),
+            row.conditionVersion(), expectedVersion, now);
+        audits.append(new AuditWriter.Change(actor, "ADOPTION", "APPLICATION", applicationId, "SUPPLEMENT",
+            row.state(), row.state(), "", requestId));
+        return view(repo.application(applicationId, false));
+    }
+
+    @Transactional
+    public ApplicationView withdraw(long actor, long applicationId, long expectedVersion, String requestId) {
+        ApplicationRow row = owned(applicationId, actor, true);
+        Versions.require(expectedVersion, row.version());
+        if (!Set.of("SUBMITTED", "UNDER_REVIEW", "RESERVED").contains(row.state()))
+            throw new BusinessException(HttpStatus.CONFLICT, "INVALID_STATE", "当前状态不能撤回申请");
+        Instant now = clock.instant();
+        ReservationRow reservation = repo.reservationByApplication(applicationId, true);
+        if (reservation != null && reservation.active()) {
+            repo.releaseReservation(reservation.id(), "WITHDRAWN", now);
+            repo.cancelHandover(reservation.id());
+        }
+        repo.updateApplication(applicationId, "CANCELLED", null, row.decisionNote(), null, row.conditionVersion(), expectedVersion, now);
+        audits.append(new AuditWriter.Change(actor, "ADOPTION", "APPLICATION", applicationId, "WITHDRAW",
+            row.state(), "CANCELLED", "", requestId));
+        events.append("adoption:" + applicationId + ":withdrawn", "ADOPTION_APPLICATION_WITHDRAWN",
+            "ADOPTION_APPLICATION", applicationId,
+            Map.of("applicationId", Long.toString(applicationId), "animalId", Long.toString(row.animalId())));
+        return view(repo.application(applicationId, false));
+    }
+
+    // ---------------------------------------------------------------- 审核 + 预留
+    @Transactional
+    public ApplicationView review(long admin, long applicationId, String action, String note,
+                                  long conditionVersion, long expectedVersion, String requestId) {
+        expireDue(clock.instant(), 50);
+        ApplicationRow row = locked(applicationId);
+        Versions.require(expectedVersion, row.version());
+        if (!Set.of("SUBMITTED", "UNDER_REVIEW").contains(row.state()))
+            throw new BusinessException(HttpStatus.CONFLICT, "INVALID_STATE", "当前状态不能审核");
+        Instant now = clock.instant();
+        String text = note == null ? "" : note.trim();
+        if (text.length() > 500) throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", "审核意见过长");
+        if (conditionVersion < 0) throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", "条件版本不能为负数");
+
+        switch (action) {
+            case "NEED_INFO" -> {
+                repo.updateApplication(applicationId, "UNDER_REVIEW", admin, text, null, conditionVersion, expectedVersion, now);
+                repo.insertReview(applicationId, admin, "NEED_INFO", text, now);
+                audits.append(new AuditWriter.Change(admin, "ADOPTION", "APPLICATION", applicationId, "REQUEST_INFO",
+                    row.state(), "UNDER_REVIEW", text, requestId));
+            }
+            case "REJECT" -> {
+                repo.updateApplication(applicationId, "REJECTED", admin, text, null, conditionVersion, expectedVersion, now);
+                repo.insertReview(applicationId, admin, "REJECT", text, now);
+                audits.append(new AuditWriter.Change(admin, "ADOPTION", "APPLICATION", applicationId, "REJECT",
+                    row.state(), "REJECTED", text, requestId));
+                events.append("adoption:" + applicationId + ":rejected", "ADOPTION_APPLICATION_REJECTED",
+                    "ADOPTION_APPLICATION", applicationId,
+                    Map.of("applicationId", Long.toString(applicationId), "decision", "REJECTED"));
+            }
+            case "APPROVE" -> {
+                try {
+                    long reservationId = repo.insertReservation(applicationId, row.animalId(), now, now.plus(RESERVATION_TTL));
+                    repo.insertHandover(reservationId, applicationId, row.animalId(), row.applicantId(), now);
+                } catch (DuplicateKeyException conflict) {
+                    throw new BusinessException(HttpStatus.CONFLICT, "RESERVATION_CONFLICT",
+                        "该动物已有有效预留，请释放后再通过申请");
+                }
+                repo.updateApplication(applicationId, "RESERVED", admin, text, null, conditionVersion, expectedVersion, now);
+                repo.insertReview(applicationId, admin, "APPROVE", text, now);
+                audits.append(new AuditWriter.Change(admin, "ADOPTION", "APPLICATION", applicationId, "RESERVE",
+                    row.state(), "RESERVED", text, requestId));
+                events.append("adoption:" + applicationId + ":reserved", "ADOPTION_APPLICATION_RESERVED",
+                    "ADOPTION_APPLICATION", applicationId,
+                    Map.of("applicationId", Long.toString(applicationId), "animalId", Long.toString(row.animalId())));
+            }
+            default -> throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", "不支持的审核动作");
+        }
+        return view(repo.application(applicationId, false));
+    }
+
+    @Transactional
+    public void acknowledgeCondition(long actor, long applicationId, long conditionVersion) {
+        ApplicationRow row = owned(applicationId, actor, true);
+        if (!Set.of("RESERVED", "SUBMITTED", "UNDER_REVIEW").contains(row.state()))
+            throw new BusinessException(HttpStatus.CONFLICT, "INVALID_STATE", "当前状态不能确认领养条件");
+        if (conditionVersion != row.conditionVersion())
+            throw new BusinessException(HttpStatus.CONFLICT, "CONDITION_VERSION_CONFLICT",
+                "领养条件已更新，请阅读新版本后重新确认", Map.of("currentVersion", row.conditionVersion()));
+        repo.acknowledgeCondition(applicationId, conditionVersion, clock.instant());
+    }
+
+    // ---------------------------------------------------------------- 交接
+    @Transactional
+    public HandoverView confirmHandover(long actor, long handoverId, long expectedVersion, String requestId) {
+        Instant now = clock.instant();
+        expireDue(now, 200);
+        HandoverRow handover = repo.handover(handoverId, true);
+        if (handover == null) throw new BusinessException(HttpStatus.NOT_FOUND, "NOT_FOUND", "交接记录不存在");
+        boolean applicant = actor == handover.applicantId();
+        boolean staff = isAdoptionAdmin(actor);
+        if (!applicant && !staff) throw new BusinessException(HttpStatus.FORBIDDEN, "FORBIDDEN", "只有申请人或领养管理员可以确认交接");
+        // 申请人没有并发冲突面：重复确认用 COALESCE 保留首次时间；管理员确认才校验版本。
+        if (staff) Versions.require(expectedVersion, handover.version());
+        if (!"PENDING".equals(handover.state()))
+            throw new BusinessException(HttpStatus.CONFLICT, "INVALID_STATE", "该交接已完成或已取消");
+        ApplicationRow application = locked(handover.applicationId());
+        ReservationRow reservation = repo.reservationByApplication(application.id(), true);
+        if (reservation == null || !reservation.active())
+            throw new BusinessException(HttpStatus.CONFLICT, "RESERVATION_EXPIRED", "预留已到期或被释放，请重新申请");
+
+        if (applicant && !repo.acknowledged(application.id(), application.conditionVersion()))
+            throw new BusinessException(HttpStatus.CONFLICT, "CONDITION_NOT_ACKNOWLEDGED", "请先确认当前版本的领养条件与承诺");
+
+        // 同一账号既是申请人又是管理员时，先记申请人确认，再次调用才记管理员确认。
+        boolean adopterSide = applicant && handover.adopterConfirmedAt() == null;
+        if (adopterSide) repo.confirmAdopter(handoverId, now);
+        else repo.confirmStaff(handoverId, actor, now);
+        HandoverRow updated = repo.handover(handoverId, true);
+        audits.append(new AuditWriter.Change(actor, "ADOPTION", "HANDOVER", handoverId, "CONFIRM_HANDOVER",
+            "PENDING", updated.adopterConfirmedAt() != null && updated.staffConfirmedAt() != null ? "BOTH_CONFIRMED" : "ONE_CONFIRMED",
+            "", requestId));
+
+        if (updated.adopterConfirmedAt() == null || updated.staffConfirmedAt() == null)
+            return handoverView(updated, reservation);
+
+        if (repo.hasActiveAdoption(application.animalId()))
+            throw new BusinessException(HttpStatus.CONFLICT, "ADOPTION_CONFLICT", "该动物已有生效中的领养记录");
+
+        long adoptionId = repo.insertAdoption(application.animalId(), application.applicantId(), handoverId, now);
+        repo.finishHandover(handoverId);
+        repo.releaseReservation(reservation.id(), "HANDED_OVER", now);
+        repo.updateApplication(application.id(), "COMPLETED", null, application.decisionNote(), null,
+            application.conditionVersion(), application.version(), now);
+        repo.terminatePendingApplications(application.animalId(), application.id(), actor, now);
+
+        audits.append(new AuditWriter.Change(actor, "ADOPTION", "ADOPTION", adoptionId, "HANDOVER_COMPLETED",
+            "PENDING", "ADOPTED", "", requestId));
+        // E 据此生成 7/30/90 日回访计划；事件与业务写入同事务。
+        events.append("adoption:" + adoptionId + ":handed-over", "ADOPTION_HANDED_OVER", "ADOPTION", adoptionId,
+            Map.of("adoptionId", Long.toString(adoptionId), "animalId", Long.toString(application.animalId()),
+                   "applicantId", Long.toString(application.applicantId())));
+        return handoverView(repo.handover(handoverId, false), reservation);
+    }
+
+    /** 交接确认前的身份复核：申请人本人或领养管理员；对象权限每次写入都重新判定。 */
+    @Transactional(readOnly = true)
+    public void assertCanConfirm(long actor, long handoverId) {
+        HandoverRow row = repo.handover(handoverId, false);
+        if (row == null) throw new BusinessException(HttpStatus.NOT_FOUND, "NOT_FOUND", "交接记录不存在");
+        if (row.applicantId() != actor && !isAdoptionAdmin(actor))
+            throw new BusinessException(HttpStatus.FORBIDDEN, "FORBIDDEN", "只有申请人或领养管理员可以确认交接");
+    }
+    // ---------------------------------------------------------------- 到期释放
+    /** 定时扫描与页面操作共用这一处规则；只释放，不改写已完成的历史。 */
+    @Transactional
+    public int expireDue(Instant now, int limit) {
+        int released = 0;
+        for (ReservationRow reservation : repo.dueReservations(now, limit)) {
+            repo.releaseReservation(reservation.id(), "EXPIRED", now);
+            repo.cancelHandover(reservation.id());
+            ApplicationRow application = repo.application(reservation.applicationId(), true);
+            if (application != null && "RESERVED".equals(application.state())) {
+                repo.updateApplication(application.id(), "TERMINATED", null, "EXPIRED", null,
+                    application.conditionVersion(), application.version(), now);
+                audits.append(new AuditWriter.Change(0, "ADOPTION", "RESERVATION", reservation.id(), "EXPIRE",
+                    "ACTIVE", "EXPIRED", "", "-"));
+                events.append("adoption:" + application.id() + ":expired", "ADOPTION_RESERVATION_EXPIRED",
+                    "ADOPTION_APPLICATION", application.id(),
+                    Map.of("applicationId", Long.toString(application.id()), "animalId", Long.toString(reservation.animalId())));
+            }
+            released++;
+        }
+        return released;
+    }
+
+    // ---------------------------------------------------------------- 查询
+    @Transactional(readOnly = true)
+    public Page<ApplicationView> mine(long actor, String state, int page, int pageSize) {
+        long total = repo.applicationCount(actor, state);
+        var items = repo.applications(actor, state, (page - 1) * pageSize, pageSize).stream().map(this::view).toList();
+        return new Page<>(items, total, page, pageSize);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<ApplicationView> all(String state, int page, int pageSize) {
+        long total = repo.applicationCount(null, state);
+        var items = repo.applications(null, state, (page - 1) * pageSize, pageSize).stream().map(this::view).toList();
+        return new Page<>(items, total, page, pageSize);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<HandoverView> pendingHandovers(int page, int pageSize) {
+        var items = repo.pendingHandovers((page - 1) * pageSize, pageSize).stream().map(row -> {
+            var reservation = repo.reservationByApplication(row.applicationId(), false);
+            return handoverView(row, reservation);
+        }).toList();
+        return new Page<>(items, items.size(), page, pageSize);
+    }
+
+    // ---------------------------------------------------------------- 辅助
+    private ApplicationRow locked(long id) {
+        ApplicationRow row = repo.application(id, true);
+        if (row == null) throw new BusinessException(HttpStatus.NOT_FOUND, "NOT_FOUND", "申请不存在");
+        return row;
+    }
+
+    private ApplicationRow owned(long id, long actor, boolean lock) {
+        ApplicationRow row = lock ? locked(id) : repo.application(id, false);
+        if (row == null) throw new BusinessException(HttpStatus.NOT_FOUND, "NOT_FOUND", "申请不存在");
+        if (row.applicantId() != actor)
+            throw new BusinessException(HttpStatus.FORBIDDEN, "OBJECT_FORBIDDEN", "只能操作自己的申请");
+        return row;
+    }
+
+    private boolean isAdoptionAdmin(long actor) {
+        var roles = repo.jdbc().queryForList("SELECT role FROM role_grant WHERE user_id=?", String.class, actor);
+        return roles.contains("ADOPTION_ADMIN");
+    }
+
+    private void requireAnimal(long animalId) {
+        if (animalId <= 0) throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", "动物编号不正确");
+    }
+
+    private String material(String material) {
+        String text = material == null ? "" : material.trim();
+        if (text.isEmpty() || text.length() > 1000)
+            throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", "申请说明需为 1—1000 字");
+        return text;
+    }
+
+    private ApplicationView view(ApplicationRow row) {
+        var reservation = repo.reservationByApplication(row.id(), false);
+        String handoverId = null;
+        if (reservation != null) {
+            var rows = repo.jdbc().queryForList("SELECT id FROM adoption_handover WHERE reservation_id=?", reservation.id());
+            if (!rows.isEmpty()) handoverId = String.valueOf(rows.get(0).get("id"));
+        }
+        return new ApplicationView(Long.toString(row.id()), Long.toString(row.animalId()), Long.toString(row.applicantId()),
+            repo.nickname(row.applicantId()), row.material(), row.state(), row.decisionNote(), row.conditionVersion(),
+            repo.acknowledged(row.id(), row.conditionVersion()), reservation == null ? null : Long.toString(reservation.id()),
+            reservation == null ? null : reservation.expiresAt(), handoverId, row.version(), row.createdAt(), row.updatedAt());
+    }
+
+    private HandoverView handoverView(HandoverRow row, ReservationRow reservation) {
+        return new HandoverView(Long.toString(row.id()), Long.toString(row.applicationId()), Long.toString(row.animalId()),
+            Long.toString(row.applicantId()), repo.nickname(row.applicantId()), row.state(),
+            row.adopterConfirmedAt() != null, row.staffConfirmedAt() != null,
+            reservation == null ? null : reservation.expiresAt(), row.version(), row.createdAt());
+    }
+}

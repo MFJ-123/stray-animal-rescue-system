@@ -1,4 +1,4 @@
-﻿需求编号,原文需求名称,业务包,负责人,协作者,默认复核人,验收用例,状态,Issue,PR或提交,证据
+需求编号,原文需求名称,业务包,负责人,协作者,默认复核人,验收用例,状态,Issue,PR或提交,证据
 SAR-SYS-0001,注册与登录,C1,A,,D,TC-01,待开始,,,
 SAR-SYS-0002,账户访问保护,C1,A,,D,TC-01,待开始,,,
 SAR-SYS-0003,志愿者资格申请,C1,A,,D,TC-01,待开始,,,
@@ -23,12 +23,12 @@ SAR-SYS-0021,照护交接,C4,C,A;D,B,TC-06;TC-18,待评审,,feat/0019-0024-anima
 SAR-SYS-0022,领养信息发布,C4,C,A,B,TC-06;TC-18,待评审,,feat/0019-0024-animal-care,动物照护验证记录.md;动物照护与附件接入说明.md
 SAR-SYS-0023,暂停与恢复领养展示,C4,C,D;E,B,TC-06;TC-18,待评审,,feat/0019-0024-animal-care,动物照护验证记录.md;动物照护与附件接入说明.md
 SAR-SYS-0024,档案归档与历史查询,C4,C,A;B;D;E,B,TC-06;TC-18;TC-19,待评审,,feat/0019-0024-animal-care,动物照护验证记录.md;动物照护与附件接入说明.md
-SAR-SYS-0025,提交领养申请,C5,D,A;C;E,E,TC-07;TC-20,待开始,,,
-SAR-SYS-0026,申请补充与撤回,C5,D,A,E,TC-07,待开始,,,
-SAR-SYS-0027,领养审核与沟通,C5,D,A;C;E,E,TC-07;TC-20,待开始,,,
-SAR-SYS-0028,申请竞争与预留期限,C5,D,C;E,E,TC-07,待开始,,,
-SAR-SYS-0029,领养交接确认,C5,D,A;C;E,E,TC-08;TC-19;TC-20,待开始,,,
-SAR-SYS-0030,领养条件与承诺记录,C5,D,C,E,TC-08,待开始,,,
+SAR-SYS-0025,提交领养申请,C5,D,A;C;E,E,TC-07;TC-20,待联调,,feat/d-adoption,docs/领养模块验证记录.md
+SAR-SYS-0026,申请补充与撤回,C5,D,A,E,TC-07,待联调,,feat/d-adoption,docs/领养模块验证记录.md
+SAR-SYS-0027,领养审核与沟通,C5,D,A;C;E,E,TC-07;TC-20,待联调,,feat/d-adoption,docs/领养模块验证记录.md
+SAR-SYS-0028,申请竞争与预留期限,C5,D,C;E,E,TC-07,待联调,,feat/d-adoption,docs/领养模块验证记录.md
+SAR-SYS-0029,领养交接确认,C5,D,A;C;E,E,TC-08;TC-19;TC-20,待联调,,feat/d-adoption,docs/领养模块验证记录.md
+SAR-SYS-0030,领养条件与承诺记录,C5,D,C,E,TC-08,待联调,,feat/d-adoption,docs/领养模块验证记录.md
 SAR-SYS-0031,退养申请与处理,C6,E,A;C;D,A,TC-09;TC-19,待开始,,,
 SAR-SYS-0032,领养历史查询,C6,E,D;A,A,TC-09;TC-21,待开始,,,
 SAR-SYS-0033,回访计划与提醒,C6,E,D;A,A,TC-10;TC-19,待开始,,,
