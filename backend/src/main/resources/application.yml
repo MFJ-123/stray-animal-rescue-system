@@ -38,3 +38,6 @@ sar:
   outbox:
     enabled: ${SAR_OUTBOX_ENABLED:true}
     delay-ms: 5000
+  adoption:
+    expiry-enabled: ${SAR_ADOPTION_EXPIRY_ENABLED:true}
+    expiry-delay-ms: 60000
