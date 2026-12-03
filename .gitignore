@@ -30,3 +30,5 @@ test-results/
 playwright-report/
 frontend/.env.local
 .devtools/
+.tmp/
+data/
