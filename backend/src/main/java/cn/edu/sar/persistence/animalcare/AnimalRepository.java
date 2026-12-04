@@ -123,7 +123,9 @@ public class AnimalRepository {
     public long publicCount(Long typeId, String keyword) {
         var args = new ArrayList<Object>();
         String where = publicWhere(typeId, keyword, args);
-        Long value = jdbc.queryForObject("SELECT COUNT(*) FROM animal a " + where, Long.class, args.toArray());
+        String sql = "SELECT COUNT(*) FROM (SELECT 1 FROM animal a JOIN animal_type t ON t.id=a.type_id "
+            + where + ") public_animals";
+        Long value = jdbc.queryForObject(sql, Long.class, args.toArray());
         return value == null ? 0 : value;
     }
     private String publicWhere(Long typeId, String keyword, List<Object> args) {
