@@ -540,9 +540,9 @@ public class AnimalCareService {
         if (typeId != null && animals.type(typeId) == null) throw invalid("动物类型不存在");
         String clean = keyword == null ? "" : keyword.strip();
         int safeSize = Math.min(Math.max(size, 1), 50), safePage = Math.max(page, 1);
-        var items = animals.list("AVAILABLE", typeId, clean, null, (safePage - 1) * safeSize, safeSize, false)
+        var items = animals.publicList(typeId, clean, (safePage - 1) * safeSize, safeSize)
             .stream().map(this::publicSummary).toList();
-        long total = animals.count("AVAILABLE", typeId, clean, null, false);
+        long total = animals.publicCount(typeId, clean);
         return new Page<>(items, total, safePage, safeSize);
     }
 
