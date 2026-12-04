@@ -3,6 +3,16 @@
 本文档用于 D 与 C 对接，列出双方需要提供的接口、事务约定和联调验收步骤。
 对应评审意见第 2 轮的第 2、3 条。
 
+## 〇、先看这段：背景与请求
+
+- **背景**：组长 review 提了三条，其中两条要求"领养交接时真正调用 C 的动物状态与条件版本"。我这边把接口和调用点都写好了，但 C 的模块还没合入 main，所以现在只能失败关闭（未接入返回 503）。
+- **需要 C 做两件事**：① 新增两个只读方法 `requireAdoptable(animalId)`、`currentConditionVersion(animalId)`；② 确认已有的 `finishCareForAdoption` 能不能加入调用方事务（不要 `REQUIRES_NEW`）。
+- **我需要给 C 的**：实现 `AdoptionModulePort` 的四个方法（文档第二节），我会在 C 合并后补提交。
+- **想请 C 回答一个问题**：`finishCareForAdoption` 内部会不会先锁动物行？这关系到我们两边的加锁顺序，第三节点写了现状。
+- **验收方式**：第四节 7 步联调，两个人一起对着数据库做，第 7 步专门验证"回访失败时整体回滚"。
+
+下面是对接口径和细节。
+
 ## 一、D 需要 C 提供的能力
 
 D 侧通过 `cn.edu.sar.domain.adoption.AdoptionIntegration` 端口调用，C 只需提供对应方法，D 写适配器接入。
