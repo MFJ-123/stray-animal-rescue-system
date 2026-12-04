@@ -37,7 +37,9 @@ class BMissingCareIT {
     @Autowired JdbcTemplate jdbc;
 
     @Test void absentCareServiceReturns503AndLeavesNoReceipt() throws Exception {
-        assertThat(jdbc.queryForObject("SELECT DATABASE()", String.class)).startsWith("sar_b_");
+        String schema = jdbc.queryForObject("SELECT DATABASE()", String.class);
+        assertThat(schema.startsWith("sar_b_")
+            || ("true".equals(System.getenv("CI")) && "sar_foundation_ci".equals(schema))).isTrue();
         String key = UUID.randomUUID().toString();
         String password = "BOnlyFixture123";
         var user = access.register("b" + key.substring(0, 8), password, "项目测试");

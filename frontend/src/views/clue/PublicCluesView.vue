@@ -63,13 +63,17 @@ onMounted(() => { void loadPage() })
       <p v-if="detail.issue.value" class="error-message" role="alert">{{ detail.issue.value }}</p>
       <p v-else-if="detail.busy.value" class="b-help">正在读取线索…</p>
       <template v-if="result">
-        <div class="b-row"><h3>{{ result.typeName }} · {{ result.region }}</h3><span class="b-state" :data-state="result.state">{{ label(result.state) }}</span></div>
+        <div v-if="result.typeName || result.typeId || result.region || result.state" class="b-row">
+          <h3 v-if="result.typeName || result.typeId || result.region">{{ [result.typeName || result.typeId, result.region].filter(Boolean).join(' · ') }}</h3>
+          <span v-if="result.state" class="b-state" :data-state="result.state">{{ label(result.state) }}</span>
+        </div>
         <p class="b-text">{{ result.publicSummary }}</p>
-        <p class="b-help">更新于 {{ dateLabel(result.updatedAt) }}</p>
+        <p v-if="result.publishedAt" class="b-help">发布于 {{ dateLabel(result.publishedAt) }}</p>
+        <p v-if="result.updatedAt" class="b-help">更新于 {{ dateLabel(result.updatedAt) }}</p>
         <BFeedback :action="action" />
         <div v-if="currentUser" class="b-buttons">
-          <button v-if="followState[result.clueId] !== true" class="b-primary" :disabled="action.busy.value || action.retryable.value" @click="toggleFollow(true)">关注线索</button>
-          <button v-if="followState[result.clueId] !== false" class="b-button" :disabled="action.busy.value || action.retryable.value" @click="toggleFollow(false)">取消关注</button>
+          <button v-if="followState[selected || ''] !== true" class="b-primary" :disabled="action.busy.value || action.retryable.value" @click="toggleFollow(true)">关注线索</button>
+          <button v-if="followState[selected || ''] !== false" class="b-button" :disabled="action.busy.value || action.retryable.value" @click="toggleFollow(false)">取消关注</button>
         </div>
         <RouterLink v-else class="b-link" to="/login">登录后关注线索</RouterLink>
       </template>
@@ -79,11 +83,16 @@ onMounted(() => { void loadPage() })
     <p v-if="loading && !listing" class="b-empty" role="status">正在读取公开线索…</p>
     <p v-else-if="listing && !listing.items.length" class="b-empty">暂无符合条件的公开线索。</p>
     <div v-if="listing?.items.length" class="b-card-grid" aria-label="公开线索结果">
-      <article v-for="item in listing.items" :key="item.clueId" class="b-panel b-list-card">
-        <div class="b-row"><h2>{{ item.typeName }}</h2><span class="b-state" :data-state="item.state">{{ label(item.state) }}</span></div>
-        <p class="b-meta">{{ item.region }} · {{ dateLabel(item.publishedAt) }}</p>
+      <article v-for="(item, index) in listing.items" :key="item.clueId ?? index" class="b-panel b-list-card">
+        <div v-if="item.typeName || item.typeId || item.state" class="b-row">
+          <h2 v-if="item.typeName || item.typeId">{{ item.typeName || item.typeId }}</h2>
+          <span v-if="item.state" class="b-state" :data-state="item.state">{{ label(item.state) }}</span>
+        </div>
+        <p v-if="item.region || item.publishedAt || item.updatedAt" class="b-meta">
+          {{ [item.region, item.publishedAt && dateLabel(item.publishedAt), item.updatedAt && '更新于 ' + dateLabel(item.updatedAt)].filter(Boolean).join(' · ') }}
+        </p>
         <p class="b-text b-preview">{{ item.publicSummary }}</p>
-        <RouterLink class="b-link" :to="{ path: '/clue', query: { clueId: item.clueId } }" :aria-label="'查看线索 ' + item.clueId">查看详情</RouterLink>
+        <RouterLink v-if="item.clueId" class="b-link" :to="{ path: '/clue', query: { clueId: item.clueId } }" :aria-label="'查看线索 ' + item.clueId">查看详情</RouterLink>
       </article>
     </div>
     <BPager v-if="listing" :page="listing.page" :page-size="listing.pageSize" :total="listing.total" :busy="loading" @change="loadPage" />

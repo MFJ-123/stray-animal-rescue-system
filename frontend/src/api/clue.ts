@@ -9,8 +9,8 @@ export type Priority = 'NORMAL' | 'HIGH'
 export type PublicField = 'clueId' | 'typeId' | 'typeName' | 'region' | 'state' | 'publicSummary' | 'publishedAt' | 'updatedAt'
 
 export interface PublicClue {
-  clueId: string; typeId: string; typeName: string; region: string; state: ClueState
-  publicSummary: string; publishedAt: string; updatedAt: string
+  clueId?: string; typeId?: string; typeName?: string; region?: string; state?: ClueState
+  publicSummary: string; publishedAt?: string; updatedAt?: string
 }
 export interface ClueSummary {
   clueId: string; typeId: string; region: string; state: ClueState; version: number; updatedAt: string

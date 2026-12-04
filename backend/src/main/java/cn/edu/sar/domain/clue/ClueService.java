@@ -39,8 +39,6 @@ public class ClueService {
     public record Summary(String clueId, String typeId, String region, State state, long version, Instant updatedAt) {}
     public record InternalPage(List<Summary> items, long total, int page, int pageSize) {}
 
-    private static final Set<String> PUBLIC_FIELDS = Set.of("clueId", "typeId", "typeName", "region", "state",
-        "publishedAt", "updatedAt", "publicSummary");
     private final ClueRepository clues;
     private final ClueReviewRepository reviews;
     private final ClueFollowRepository follows;
@@ -112,7 +110,7 @@ public class ClueService {
         version(expected, clue.version(), clue.state());
         if (clue.state() != State.PENDING_REVIEW) throw wrongState(clue.state(), clue.version());
         var fields = input.publicFields() == null ? Set.<String>of() : input.publicFields();
-        if (!PUBLIC_FIELDS.containsAll(fields)) throw invalid("publicFields 包含不允许公开的字段");
+        if (!CluePolicy.PUBLIC_FIELDS.containsAll(fields)) throw invalid("publicFields 包含不允许公开的字段");
         boolean publish = !fields.isEmpty();
         if (publish && (!fields.contains("publicSummary") || input.decision() != Decision.VERIFIED)) {
             throw invalid("仅核实通过时可批准公开摘要");
@@ -126,7 +124,7 @@ public class ClueService {
         Instant now = clock.instant();
         long v = clues.updateState(clueId, expected, clue.state(),
             new StateChange(state, null, null, summary, input.priority() == null ? clue.priority() : input.priority().name(),
-                publish ? now : null, null), now);
+                publish ? now : null, null), fields, now);
         long history = reviews.append(clueId, actor.id(), "CLUE_REVIEWED", reason == null ? "" : reason, now, null, null);
         commands.fact(actor, "CLUE", clueId, "CLUE_REVIEWED", clue.state().name(), state.name(), v, history, null);
         return new Change(id(clueId), null, null, state.name(), v, null, id(history), null, null, null);

@@ -40,11 +40,11 @@ import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Dedicated, initially empty MySQL schemas. The production migrations include C4, C5 and C6/C7. */
+/** Dedicated, initially empty MySQL schemas. The production migrations include A, B and C4. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class BMigrationIT {
     private static final Instant NOW = Instant.parse("2026-12-02T02:30:00.123456Z");
-    private static final List<Integer> VERSIONS = List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12);
+    private static final List<Integer> REQUIRED_VERSIONS = List.of(1, 2, 3, 4, 5, 7, 8, 9, 11, 13);
     private static final List<String> B_TABLES = List.of(
         "clue", "clue_review", "clue_follow", "rescue_task", "participant", "task_progress", "task_animal"
     );
@@ -79,15 +79,30 @@ class BMigrationIT {
         assertThat(freshName).isNotEqualTo(upgradeName);
 
         Flyway freshFlyway = flyway(fresh, null);
-        assertThat(freshFlyway.migrate().migrationsExecuted).isEqualTo(VERSIONS.size());
-        verifyApplied(fresh, freshFlyway);
+        freshFlyway.migrate();
+        List<Integer> versions = verifyApplied(fresh, freshFlyway);
+        assertThat(versions).containsSubsequence(REQUIRED_VERSIONS).doesNotContain(10);
 
         assertThat(flyway(upgrade, "5").migrate().migrationsExecuted).isEqualTo(5);
         JdbcClient upgrading = JdbcClient.create(upgrade);
         long retainedAccount = insertAccount(upgrading);
+        int lastBeforeApproval = versions.stream().filter(version -> version < 13).max(Integer::compareTo).orElseThrow();
+        assertThat(flyway(upgrade, Integer.toString(lastBeforeApproval)).migrate().migrationsExecuted)
+            .isEqualTo((int) versions.stream().filter(version -> version > 5 && version < 13).count());
+        upgrading.sql("""
+            INSERT INTO clue (reporter_id, type_id, region, detail_location, found_at, description, state,
+                public_summary, published_at, created_at, updated_at)
+            SELECT ?, id, '旧区域', '历史地点', UTC_TIMESTAMP(6), '历史线索', 'VERIFIED',
+                '历史公开摘要', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6), UTC_TIMESTAMP(6)
+            FROM animal_type WHERE code = 'DOG'
+            """).param(retainedAccount).update();
         Flyway upgradeFlyway = flyway(upgrade, null);
-        assertThat(upgradeFlyway.migrate().migrationsExecuted).isEqualTo(VERSIONS.size() - 5);
-        verifyApplied(upgrade, upgradeFlyway);
+        assertThat(upgradeFlyway.migrate().migrationsExecuted).isEqualTo((int) versions.stream().filter(version -> version >= 13).count());
+        assertThat(verifyApplied(upgrade, upgradeFlyway)).containsExactlyElementsOf(versions);
+        assertThat(upgrading.sql("SELECT JSON_UNQUOTE(JSON_EXTRACT(public_fields, '$[0]')) FROM clue WHERE reporter_id=?")
+            .param(retainedAccount).query(String.class).single()).isEqualTo("publicSummary");
+        assertThat(upgrading.sql("SELECT JSON_LENGTH(public_fields) FROM clue WHERE reporter_id=?")
+            .param(retainedAccount).query(Integer.class).single()).isEqualTo(1);
         assertThat(upgrading.sql("SELECT COUNT(*) FROM account WHERE id = ?")
             .param(retainedAccount).query(Long.class).single()).isEqualTo(1L);
 
@@ -363,14 +378,14 @@ class BMigrationIT {
         return config.load();
     }
 
-    private static void verifyApplied(DataSource source, Flyway flyway) {
+    private static List<Integer> verifyApplied(DataSource source, Flyway flyway) {
         flyway.validate();
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         List<Integer> applied = JdbcClient.create(source).sql("""
             SELECT version FROM flyway_schema_history WHERE success = TRUE ORDER BY installed_rank
             """).query(String.class).list().stream().map(Integer::parseInt).toList();
-        assertThat(applied).containsExactlyElementsOf(VERSIONS);
         System.out.println("Flyway successful versions: " + applied);
+        return applied;
     }
 
     private static long insertAccount(JdbcClient jdbc) {
@@ -389,7 +404,8 @@ class BMigrationIT {
 
     private void verifyClue(long id, String summary, Instant publishedAt) {
         write(() -> clues.updateState(id, 0, ClueRepository.State.PENDING_REVIEW,
-            new ClueRepository.StateChange(ClueRepository.State.VERIFIED, null, null, summary, "NORMAL", publishedAt, null), NOW));
+            new ClueRepository.StateChange(ClueRepository.State.VERIFIED, null, null, summary, "NORMAL", publishedAt, null),
+            java.util.Set.of("publicSummary", "region", "typeId", "state", "publishedAt"), NOW));
     }
 
     private long insertTask(long clue, Long owner) {

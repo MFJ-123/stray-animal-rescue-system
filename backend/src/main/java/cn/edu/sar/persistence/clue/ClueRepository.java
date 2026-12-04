@@ -2,6 +2,9 @@ package cn.edu.sar.persistence.clue;
 
 import static cn.edu.sar.persistence.RescueJdbcValues.*;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -10,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
@@ -29,7 +33,7 @@ public class ClueRepository {
     public record StateChange(State state, Long masterId, String outcome, String publicSummary, String priority,
                               Instant publishedAt, Instant closedAt) {}
     public record PublicClue(long clueId, long typeId, String typeName, String region, State state, String publicSummary,
-                             Instant publishedAt, Instant updatedAt) {}
+                             Instant publishedAt, Instant updatedAt, Set<String> publicFields) {}
     public record PublicFilter(String region, Long typeId, State state, String keyword, PublicSort sort,
                                int page, int pageSize) {}
     public record PublicPage(List<PublicClue> items, long total, int page, int pageSize) {}
@@ -39,11 +43,17 @@ public class ClueRepository {
         FROM clue c JOIN animal_type t ON t.id = c.type_id
         WHERE c.state IN ('VERIFIED', 'PROCESSING', 'CLOSED')
           AND c.published_at IS NOT NULL AND c.public_summary IS NOT NULL
+          AND JSON_CONTAINS(c.public_fields, JSON_QUOTE('publicSummary'))
         """;
 
+    private static final TypeReference<Set<String>> FIELD_NAMES = new TypeReference<>() {};
     private final JdbcClient jdbc;
+    private final ObjectMapper json;
 
-    public ClueRepository(JdbcClient jdbc) { this.jdbc = jdbc; }
+    public ClueRepository(JdbcClient jdbc, ObjectMapper json) {
+        this.jdbc = jdbc;
+        this.json = json;
+    }
 
     public Optional<Clue> find(long id) {
         return jdbc.sql("SELECT * FROM clue WHERE id = ?").param(id).query(ClueRepository::mapClue).optional();
@@ -110,14 +120,21 @@ public class ClueRepository {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public long updateState(long id, long expectedVersion, State expectedState, StateChange change, Instant now) {
+        return updateState(id, expectedVersion, expectedState, change, null, now);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long updateState(long id, long expectedVersion, State expectedState, StateChange change,
+                            Set<String> approvedFields, Instant now) {
         requireExpectedVersion(expectedVersion);
         int changed = jdbc.sql("""
             UPDATE clue
             SET state = ?, master_id = ?, outcome = ?, public_summary = ?, priority = ?, published_at = ?,
-                closed_at = ?, updated_at = ?, version = version + 1
+                closed_at = ?, updated_at = ?, public_fields = COALESCE(CAST(? AS JSON), public_fields),
+                version = version + 1
             WHERE id = ? AND version = ? AND state = ?
             """).params(change.state().name(), change.masterId(), change.outcome(), change.publicSummary(),
-                change.priority(), utc(change.publishedAt()), utc(change.closedAt()), utc(now),
+                change.priority(), utc(change.publishedAt()), utc(change.closedAt()), utc(now), encode(approvedFields),
                 id, expectedVersion, expectedState.name()).update();
         requireUpdated(changed, expectedVersion, () -> lock(id).map(row -> new Current(row.version(), row.state().name())));
         return expectedVersion + 1;
@@ -125,7 +142,7 @@ public class ClueRepository {
 
     public Optional<PublicClue> findPublic(long id) {
         return jdbc.sql(publicSelect() + PUBLIC_FROM + " AND c.id = ?")
-            .param(id).query(ClueRepository::mapPublic).optional();
+            .param(id).query(this::mapPublic).optional();
     }
 
     public PublicPage findPublic(PublicFilter filter) {
@@ -134,19 +151,31 @@ public class ClueRepository {
         }
         var where = new StringBuilder(PUBLIC_FROM);
         var params = new ArrayList<Object>();
-        if (filter.region() != null) { where.append(" AND c.region = ?"); params.add(filter.region()); }
-        if (filter.typeId() != null) { where.append(" AND c.type_id = ?"); params.add(filter.typeId()); }
-        if (filter.state() != null) { where.append(" AND c.state = ?"); params.add(filter.state().name()); }
+        if (filter.region() != null) {
+            where.append(" AND JSON_CONTAINS(c.public_fields, JSON_QUOTE('region')) AND c.region = ?");
+            params.add(filter.region());
+        }
+        if (filter.typeId() != null) {
+            where.append(" AND JSON_CONTAINS(c.public_fields, JSON_QUOTE('typeId')) AND c.type_id = ?");
+            params.add(filter.typeId());
+        }
+        if (filter.state() != null) {
+            where.append(" AND JSON_CONTAINS(c.public_fields, JSON_QUOTE('state')) AND c.state = ?");
+            params.add(filter.state().name());
+        }
         if (filter.keyword() != null && !filter.keyword().isBlank()) {
             where.append(" AND LOCATE(?, c.public_summary) > 0");
             params.add(filter.keyword());
         }
         long total = jdbc.sql("SELECT COUNT(*) " + where).params(params).query(Long.class).single();
-        String order = filter.sort() == PublicSort.UPDATED ? "c.updated_at" : "c.published_at";
+        String sortField = filter.sort() == PublicSort.UPDATED ? "updatedAt" : "publishedAt";
+        String sortColumn = filter.sort() == PublicSort.UPDATED ? "c.updated_at" : "c.published_at";
+        String order = "CASE WHEN JSON_CONTAINS(c.public_fields, JSON_QUOTE('" + sortField
+            + "')) THEN " + sortColumn + " END";
         params.add(filter.pageSize());
         params.add((long) (filter.page() - 1) * filter.pageSize());
         var items = jdbc.sql(publicSelect() + where + " ORDER BY " + order + " DESC, c.id DESC LIMIT ? OFFSET ?")
-            .params(params).query(ClueRepository::mapPublic).list();
+            .params(params).query(this::mapPublic).list();
         return new PublicPage(items, total, filter.page(), filter.pageSize());
     }
 
@@ -167,14 +196,28 @@ public class ClueRepository {
     private static String publicSelect() {
         return """
             SELECT c.id, c.type_id, t.name AS type_name, c.region, c.state, c.public_summary,
-                   c.published_at, c.updated_at
+                   c.published_at, c.updated_at, c.public_fields
             """;
     }
 
-    private static PublicClue mapPublic(ResultSet row, int i) throws SQLException {
-        return new PublicClue(row.getLong("id"), row.getLong("type_id"), row.getString("type_name"),
-            row.getString("region"), State.valueOf(row.getString("state")), row.getString("public_summary"),
-            instant(row, "published_at"), instant(row, "updated_at"));
+    private PublicClue mapPublic(ResultSet row, int i) throws SQLException {
+        try {
+            return new PublicClue(row.getLong("id"), row.getLong("type_id"), row.getString("type_name"),
+                row.getString("region"), State.valueOf(row.getString("state")), row.getString("public_summary"),
+                instant(row, "published_at"), instant(row, "updated_at"),
+                json.readValue(row.getString("public_fields"), FIELD_NAMES));
+        } catch (JsonProcessingException invalid) {
+            throw new SQLException("Invalid clue publication fields", invalid);
+        }
+    }
+
+    private String encode(Set<String> fields) {
+        if (fields == null) return null;
+        try {
+            return json.writeValueAsString(fields.stream().sorted().toList());
+        } catch (JsonProcessingException invalid) {
+            throw new IllegalArgumentException("Invalid clue publication fields", invalid);
+        }
     }
 
     private static Clue mapClue(ResultSet row, int i) throws SQLException {

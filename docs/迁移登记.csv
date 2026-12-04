@@ -10,3 +10,4 @@ V008,V008__clue_review_and_follow.sql,B,V007,clue;clue_review;clue_follow,待评
 V009,V009__rescue_task_and_participant.sql,B,V008,rescue_task;participant;task_progress;task_animal,待评审,本地联合验收见 B 阶段五报告；共享环境待 D 确认
 V011,V011__task_animal_animal_fk.sql,B,V007;V009,task_animal;animal,待评审,本地联合验收见 B 阶段五报告；共享环境待 D 确认
 V012,V012__adoption.sql,D,V005,"adoption_application;adoption_application_review;adoption_reservation;adoption_handover;adoption;adoption_condition_ack",待提交,本机 MySQL 8.0.37 空库执行成功（Flyway v012）；AdoptionIT 6 项通过
+V013,V013__clue_public_fields.sql,B,V008,clue,待评审,共享环境待 D 排期确认

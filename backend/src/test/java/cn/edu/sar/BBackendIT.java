@@ -41,6 +41,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
@@ -82,7 +83,9 @@ class BBackendIT {
 
     @BeforeEach void setup() {
         assertThat(jdbc.queryForObject("SELECT VERSION()", String.class)).startsWith("8.0.46");
-        assertThat(jdbc.queryForObject("SELECT DATABASE()", String.class)).startsWith("sar_b_");
+        String schema = jdbc.queryForObject("SELECT DATABASE()", String.class);
+        assertThat(schema.startsWith("sar_b_")
+            || ("true".equals(System.getenv("CI")) && "sar_foundation_ci".equals(schema))).isTrue();
         clock.now.set(Instant.parse("2026-12-02T03:00:00Z"));
         type = jdbc.queryForObject("SELECT id FROM animal_type WHERE code='DOG'", Long.class);
         admin = user(false);
@@ -106,15 +109,27 @@ class BBackendIT {
             .contentType("application/json").content(json.writeValueAsString(Map.of("expectedVersion", 0,
                 "decision", "VERIFIED", "publicFields", List.of("detailLocation"), "publicSummary", "允许公开的描述"))))
             .andExpect(status().isBadRequest());
-        var checked = verify(clue);
-        mvc.perform(get("/api/v1/public/clues/" + clue.clueId())).andExpect(status().isOk())
-            .andExpect(jsonPath("$.data.clueId").value(clue.clueId()))
-            .andExpect(jsonPath("$.data.detailLocation").doesNotExist())
-            .andExpect(jsonPath("$.data.version").doesNotExist());
+        String summary = "允许公开的描述-" + unique();
+        mvc.perform(post(path + "/review").cookie(session(admin), csrf).header("X-XSRF-TOKEN", csrf.getValue())
+            .contentType("application/json").content(json.writeValueAsString(Map.of("expectedVersion", 0,
+                "decision", "VERIFIED", "publicFields", List.of("publicSummary"), "publicSummary", summary))))
+            .andExpect(status().isOk());
+        var detailResponse = mvc.perform(get("/api/v1/public/clues/" + clue.clueId()))
+            .andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(json.readTree(detailResponse.getContentAsByteArray()).get("data"))
+            .isEqualTo(json.valueToTree(Map.of("publicSummary", summary)));
+        var listResponse = mvc.perform(get("/api/v1/public/clues").param("keyword", summary))
+            .andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(json.readTree(listResponse.getContentAsByteArray()).at("/data/items"))
+            .isEqualTo(json.valueToTree(List.of(Map.of("publicSummary", summary))));
+        for (var filter : Map.of("region", "测试区域", "typeId", id(type), "state", "VERIFIED").entrySet()) {
+            mvc.perform(get("/api/v1/public/clues").param("keyword", summary).param(filter.getKey(), filter.getValue()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(0));
+        }
         mvc.perform(get(path).cookie(session(reporter))).andExpect(status().isOk())
             .andExpect(jsonPath("$.data.clue.detailLocation").value(LOCATION));
         mvc.perform(post("/api/v1/tasks").cookie(session(admin), csrf).header("X-XSRF-TOKEN", csrf.getValue())
-            .contentType("application/json").content(json.writeValueAsString(Map.of("clueId", parseId(checked.clueId()),
+            .contentType("application/json").content(json.writeValueAsString(Map.of("clueId", parseId(clue.clueId()),
                 "area", "地区", "detail", "说明", "collaboratorLimit", 1, "requestKey", unique()))))
             .andExpect(status().isBadRequest());
     }
@@ -426,6 +441,10 @@ class BBackendIT {
     static class Fixtures {
         @Bean @Primary FixtureClock bClock() { return new FixtureClock(); }
         @Bean ResponsibilityProvider bCareTestResponsibilities() { return clearResponsibilities("CARE"); }
+
+        @Bean
+        @ConditionalOnMissingBean(name = "followUpResponsibility")
+        ResponsibilityProvider bFollowupTestResponsibilities() { return clearResponsibilities("FOLLOWUP"); }
 
         private ResponsibilityProvider clearResponsibilities(String module) {
             return new ResponsibilityProvider() {

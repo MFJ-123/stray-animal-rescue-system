@@ -139,6 +139,15 @@ test('B rescues from report to closure and recovers 503 and a real stale version
     await admin.getByRole('button', { name: '保存审核决定' }).click()
     await expect(admin.getByTestId('clue-state')).toHaveText('已核实')
     await noOverflow(admin)
+    const detailResponse = await page.request.get('/api/v1/public/clues/' + clueId)
+    expect(detailResponse.status()).toBe(200)
+    const projection = (await detailResponse.json()).data
+    expect(Object.keys(projection)).toEqual(['publicSummary'])
+    const listResponse = await page.request.get('/api/v1/public/clues', { params: { keyword: projection.publicSummary.slice(0, 40) } })
+    expect(listResponse.status()).toBe(200)
+    const listing = (await listResponse.json()).data
+    expect(listing.items).toContainEqual(projection)
+    for (const item of listing.items) expect(Object.keys(item)).toEqual(['publicSummary'])
 
     await page.goto('/#/clue?clueId=' + clueId)
     await expect(page.getByRole('heading', { name: '公开线索详情' })).toBeVisible()
