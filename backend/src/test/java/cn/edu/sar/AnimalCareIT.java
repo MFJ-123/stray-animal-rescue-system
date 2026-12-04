@@ -30,6 +30,10 @@ class AnimalCareIT {
 
         var publicIds = animals.publicList(null, "", 0, 100).stream().map(a -> a.id()).toList();
         assertThat(publicIds.contains(animalId)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT state FROM animal WHERE id=?", String.class, animalId)).isEqualTo("AVAILABLE");
+        assertThat(jdbc.queryForObject("SELECT death_confirmed FROM animal WHERE id=?", Boolean.class, animalId)).isFalse();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM animal WHERE state='AVAILABLE' AND death_confirmed=FALSE", Long.class))
+            .isEqualTo(before + 1);
         assertThat(animals.publicCount(null, "")).isEqualTo(before + 1);
         assertThat(publicReadAllowed(animalId)).isTrue();
 
