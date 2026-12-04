@@ -6,6 +6,7 @@ import cn.edu.sar.domain.animalcare.AnimalModels.Animal;
 import cn.edu.sar.domain.animalcare.AnimalModels.Attachment;
 import cn.edu.sar.persistence.animalcare.AnimalRepository;
 import cn.edu.sar.persistence.animalcare.AttachmentRepository;
+import java.util.List;
 import java.util.Set;
 import org.springframework.stereotype.Component;
 
@@ -16,8 +17,12 @@ public class AttachmentPolicy implements ObjectPolicy {
         "sizeBytes", "publicCopy", "createdAt");
     private final AttachmentRepository attachments;
     private final AnimalRepository animals;
-    public AttachmentPolicy(AttachmentRepository attachments, AnimalRepository animals) {
-        this.attachments = attachments; this.animals = animals;
+    private final List<AttachmentParentAccess> parentAccess;
+    public AttachmentPolicy(AttachmentRepository attachments, AnimalRepository animals,
+                            List<AttachmentParentAccess> parentAccess) {
+        this.attachments = attachments;
+        this.animals = animals;
+        this.parentAccess = parentAccess;
     }
     @Override public String resourceType() { return "ATTACHMENT"; }
 
@@ -26,6 +31,11 @@ public class AttachmentPolicy implements ObjectPolicy {
         try { id = Long.parseLong(objectId); } catch (NumberFormatException invalid) { return Decision.deny(); }
         Attachment attachment = attachments.find(id, false);
         if (attachment == null) return Decision.deny();
+        if ("CLUE_REVIEW".equals(attachment.objectType()) || "TASK_PROGRESS".equals(attachment.objectType())) {
+            boolean allowed = "READ".equals(action) && parentAccess.stream().anyMatch(policy ->
+                policy.allows(actor, attachment.objectType(), Long.parseLong(attachment.objectId())));
+            return allowed ? new Decision(true, FIELDS) : Decision.deny();
+        }
         boolean owner = attachment.ownerId().equals(Long.toString(actor.id()));
         Animal animal = null;
         if ("ANIMAL".equals(attachment.objectType()) && attachment.objectId() != null) {
