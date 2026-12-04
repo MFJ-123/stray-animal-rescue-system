@@ -4,6 +4,7 @@ import cn.edu.sar.common.security.CurrentAccess;
 import cn.edu.sar.common.security.ObjectPolicy;
 import cn.edu.sar.domain.animalcare.AnimalModels.Animal;
 import cn.edu.sar.domain.animalcare.AnimalModels.Attachment;
+import cn.edu.sar.domain.animalcare.AnimalModels.Publication;
 import cn.edu.sar.persistence.animalcare.AnimalRepository;
 import cn.edu.sar.persistence.animalcare.AttachmentRepository;
 import java.util.List;
@@ -46,8 +47,13 @@ public class AttachmentPolicy implements ObjectPolicy {
                     .anyMatch(access -> access.allows(actor, attachment.objectType(), parentId));
                 yield related ? new Decision(true, FIELDS) : Decision.deny();
             }
-            case "READ_PUBLIC" -> attachment.publicCopy() && animal != null && animal.state().equals("AVAILABLE")
-                && !animal.deathConfirmed() ? new Decision(true, FIELDS) : Decision.deny();
+            case "READ_PUBLIC" -> {
+                if (!attachment.publicCopy() || animal == null || !animal.state().equals("AVAILABLE")
+                    || animal.deathConfirmed()) yield Decision.deny();
+                Publication publication = animals.publication(animal.id());
+                yield publication != null && publication.publicPhotoIds().contains(attachment.id())
+                    ? new Decision(true, FIELDS) : Decision.deny();
+            }
             default -> Decision.deny();
         };
     }

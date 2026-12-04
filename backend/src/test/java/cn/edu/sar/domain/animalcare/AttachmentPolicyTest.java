@@ -5,6 +5,7 @@ import cn.edu.sar.domain.animalcare.AnimalModels.Animal;
 import cn.edu.sar.domain.animalcare.AnimalModels.Attachment;
 import cn.edu.sar.domain.animalcare.AnimalModels.CareLog;
 import cn.edu.sar.domain.animalcare.AnimalModels.DeathReport;
+import cn.edu.sar.domain.animalcare.AnimalModels.Publication;
 import cn.edu.sar.persistence.animalcare.AnimalRepository;
 import cn.edu.sar.persistence.animalcare.AttachmentRepository;
 import java.time.Instant;
@@ -39,6 +40,11 @@ class AttachmentPolicyTest {
     private Attachment attachment(long id, long owner, String type, long objectId, boolean publicCopy) {
         return new Attachment(Long.toString(id), Long.toString(owner), type, Long.toString(objectId), "image/jpeg",
             1024, publicCopy, Instant.parse("2026-01-02T00:00:00Z"));
+    }
+
+    private Publication publication(long revision, String... photoIds) {
+        return new Publication(100 + revision, revision, "领养条件", "性格观察", "照护说明",
+            List.of(photoIds), Instant.parse("2026-01-02T00:00:00Z"));
     }
 
     private CareLog careLog(long id, long animalId, long author) {
@@ -91,12 +97,24 @@ class AttachmentPolicyTest {
     void uploaderKeepsAccessAndPublicCopyStillRequiresLivingAvailableAnimal() {
         when(attachments.find(33, false)).thenReturn(attachment(33, 7, "ANIMAL", 9, true));
         when(animals.find(9, false)).thenReturn(animal("AVAILABLE", 5L));
+        when(animals.publication(9)).thenReturn(publication(1, "33"));
 
         assertThat(policy.decide(actor(7, "ADOPTION_ADMIN"), "33", "READ").allowed()).isTrue();
         assertThat(policy.decide(actor(0, "ANONYMOUS"), "33", "READ_PUBLIC").allowed()).isTrue();
 
         when(animals.find(9, false)).thenReturn(animal("CARE", 5L));
         assertThat(policy.decide(actor(0, "ANONYMOUS"), "33", "READ_PUBLIC").allowed()).isFalse();
+    }
+
+    @Test
+    void publicCopyMustBelongToCurrentPublicationVersion() {
+        when(attachments.find(35, false)).thenReturn(attachment(35, 5, "ANIMAL", 9, true));
+        when(attachments.find(36, false)).thenReturn(attachment(36, 5, "ANIMAL", 9, true));
+        when(animals.find(9, false)).thenReturn(animal("AVAILABLE", 5L));
+        when(animals.publication(9)).thenReturn(publication(2, "35"));
+
+        assertThat(policy.decide(actor(0, "ANONYMOUS"), "35", "READ_PUBLIC").allowed()).isTrue();
+        assertThat(policy.decide(actor(0, "ANONYMOUS"), "36", "READ_PUBLIC").allowed()).isFalse();
     }
 
     @Test

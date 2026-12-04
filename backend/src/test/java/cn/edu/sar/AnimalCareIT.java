@@ -2,6 +2,7 @@ package cn.edu.sar;
 
 import cn.edu.sar.common.security.CurrentAccess;
 import cn.edu.sar.domain.animalcare.AnimalPolicy;
+import cn.edu.sar.domain.animalcare.AttachmentPolicy;
 import cn.edu.sar.domain.animalcare.CareResponsibilityProvider;
 import cn.edu.sar.persistence.animalcare.AnimalRepository;
 import java.util.Set;
@@ -20,6 +21,7 @@ class AnimalCareIT {
     @Autowired JdbcTemplate jdbc;
     @Autowired AnimalRepository animals;
     @Autowired AnimalPolicy animalPolicy;
+    @Autowired AttachmentPolicy attachmentPolicy;
     @Autowired CareResponsibilityProvider careResponsibilities;
 
     @Test
@@ -41,6 +43,21 @@ class AnimalCareIT {
         assertThat(publicIdsAfterDeath.contains(animalId)).isFalse();
         assertThat(animals.publicCount(null, "")).isEqualTo(before);
         assertThat(publicReadAllowed(animalId)).isFalse();
+    }
+
+    @Test
+    void oldPublicPhotoLinkIsRejectedAfterRepublish() {
+        long publisher = insertAccount();
+        long typeId = jdbc.queryForObject("SELECT id FROM animal_type WHERE code='DOG'", Long.class);
+        long animalId = insertAnimal(typeId, publisher, "重新发布照片", "AVAILABLE", false);
+        long oldPhoto = insertAttachment(publisher, animalId);
+        long currentPhoto = insertAttachment(publisher, animalId);
+
+        insertPublication(animalId, 1, publisher, oldPhoto + "," + currentPhoto);
+        insertPublication(animalId, 2, publisher, Long.toString(currentPhoto));
+
+        assertThat(attachmentPublicAllowed(oldPhoto)).isFalse();
+        assertThat(attachmentPublicAllowed(currentPhoto)).isTrue();
     }
 
     @Test
@@ -68,6 +85,25 @@ class AnimalCareIT {
     private boolean publicReadAllowed(long animalId) {
         return animalPolicy.decide(new CurrentAccess.Actor(0, Set.of("ANONYMOUS"), "NONE", 0),
             Long.toString(animalId), "READ_PUBLIC").allowed();
+    }
+
+    private boolean attachmentPublicAllowed(long attachmentId) {
+        return attachmentPolicy.decide(new CurrentAccess.Actor(0, Set.of("ANONYMOUS"), "NONE", 0),
+            Long.toString(attachmentId), "READ_PUBLIC").allowed();
+    }
+
+    private long insertAttachment(long owner, long animalId) {
+        String token = UUID.randomUUID().toString().replace("-", "");
+        jdbc.update("INSERT INTO attachment(owner_id,object_type,object_id,storage_key,public_key,size_bytes,media_type,created_at,bound_at) "
+                + "VALUES(?,?,?,?,?,?,?,NOW(6),NOW(6))",
+            owner, "ANIMAL", animalId, "it/" + token + ".jpg", "it/" + token + "-public.jpg", 100, "image/jpeg");
+        return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+    }
+
+    private void insertPublication(long animalId, long revision, long publisher, String photoIds) {
+        jdbc.update("INSERT INTO terms_version(animal_id,revision,content,traits,care_notes,public_photos,publisher_id,published_at) "
+                + "VALUES(?,?,?,?,?,?,?,NOW(6))",
+            animalId, revision, "领养条件测试内容", "性格观察", "照护说明", photoIds, publisher);
     }
 
     private long insertAccount() {
