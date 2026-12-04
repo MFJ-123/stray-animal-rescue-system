@@ -2,27 +2,37 @@ package cn.edu.sar;
 
 import cn.edu.sar.common.security.CurrentAccess;
 import cn.edu.sar.domain.animalcare.AnimalPolicy;
-import cn.edu.sar.domain.animalcare.AttachmentPolicy;
 import cn.edu.sar.domain.animalcare.CareResponsibilityProvider;
 import cn.edu.sar.persistence.animalcare.AnimalRepository;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
+@AutoConfigureMockMvc
 @Transactional
 class AnimalCareIT {
     @Autowired JdbcTemplate jdbc;
     @Autowired AnimalRepository animals;
     @Autowired AnimalPolicy animalPolicy;
-    @Autowired AttachmentPolicy attachmentPolicy;
     @Autowired CareResponsibilityProvider careResponsibilities;
+    @Autowired MockMvc mvc;
+    @Value("${sar.attachments.root:./data/attachments}") String attachmentsRoot;
 
     @Test
     void deathConfirmedAnimalLeavesPublicListCountAndDetailTogether() {
@@ -46,7 +56,7 @@ class AnimalCareIT {
     }
 
     @Test
-    void oldPublicPhotoLinkIsRejectedAfterRepublish() {
+    void publicAttachmentHttpUsesNoStoreAndRejectsOldRepublishedPhoto() throws Exception {
         long publisher = insertAccount();
         long typeId = jdbc.queryForObject("SELECT id FROM animal_type WHERE code='DOG'", Long.class);
         long animalId = insertAnimal(typeId, publisher, "重新发布照片", "AVAILABLE", false);
@@ -55,9 +65,19 @@ class AnimalCareIT {
 
         insertPublication(animalId, 1, publisher, oldPhoto + "," + currentPhoto);
         insertPublication(animalId, 2, publisher, Long.toString(currentPhoto));
+        Path oldFile = writePublicFile(oldPhoto);
+        Path currentFile = writePublicFile(currentPhoto);
 
-        assertThat(attachmentPublicAllowed(oldPhoto)).isFalse();
-        assertThat(attachmentPublicAllowed(currentPhoto)).isTrue();
+        try {
+            mvc.perform(get("/api/v1/public/attachments/{id}", currentPhoto))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"));
+            mvc.perform(get("/api/v1/public/attachments/{id}", oldPhoto))
+                .andExpect(status().isForbidden());
+        } finally {
+            Files.deleteIfExists(oldFile);
+            Files.deleteIfExists(currentFile);
+        }
     }
 
     @Test
@@ -87,17 +107,20 @@ class AnimalCareIT {
             Long.toString(animalId), "READ_PUBLIC").allowed();
     }
 
-    private boolean attachmentPublicAllowed(long attachmentId) {
-        return attachmentPolicy.decide(new CurrentAccess.Actor(0, Set.of("ANONYMOUS"), "NONE", 0),
-            Long.toString(attachmentId), "READ_PUBLIC").allowed();
-    }
-
     private long insertAttachment(long owner, long animalId) {
         String token = UUID.randomUUID().toString().replace("-", "");
         jdbc.update("INSERT INTO attachment(owner_id,object_type,object_id,storage_key,public_key,size_bytes,media_type,created_at,bound_at) "
                 + "VALUES(?,?,?,?,?,?,?,NOW(6),NOW(6))",
             owner, "ANIMAL", animalId, "it/" + token + ".jpg", "it/" + token + "-public.jpg", 100, "image/jpeg");
         return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+    }
+
+    private Path writePublicFile(long attachmentId) throws IOException {
+        String key = jdbc.queryForObject("SELECT public_key FROM attachment WHERE id=?", String.class, attachmentId);
+        Path path = Path.of(attachmentsRoot).toAbsolutePath().normalize().resolve(key);
+        Files.createDirectories(path.getParent());
+        Files.write(path, new byte[]{1, 2, 3});
+        return path;
     }
 
     private void insertPublication(long animalId, long revision, long publisher, String photoIds) {
