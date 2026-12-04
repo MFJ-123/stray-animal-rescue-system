@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { currentUser, errorText, hasRole, refreshMe } from '../../api/access'
+import { ApiError } from '../../api/client'
 import {
   acknowledgeCondition, applicationStateLabel, confirmHandover, handoverQueue, myApplications,
   reviewApplication, reviewQueue, submitApplication, supplementApplication, withdrawApplication,
@@ -24,7 +25,20 @@ const handovers = ref<HandoverView[]>([]), handoverTotal = ref(0), handoverPage 
 
 async function action(work: () => Promise<void>) {
   busy.value = true; error.value = ''; notice.value = ''
-  try { await work() } catch (e) { error.value = errorText(e) } finally { busy.value = false }
+  try { await work() }
+  catch (e) {
+    // 版本过期通常是因为管理员或另一方刚改过数据，自动重载当前页签，避免用户拿旧版本反复失败。
+    if (e instanceof ApiError && e.code === 'VERSION_CONFLICT') await refreshCurrent()
+    error.value = errorText(e)
+  } finally { busy.value = false }
+}
+
+async function refreshCurrent() {
+  try {
+    if (tab.value === 'mine') await loadMine()
+    else if (tab.value === 'review') await loadQueue()
+    else await loadHandovers()
+  } catch { /* 刷新失败不覆盖原始错误提示 */ }
 }
 
 const fmt = (value: string | null) => value ? new Date(value).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '—'
@@ -49,6 +63,9 @@ async function load() {
   if (isAdmin.value) tab.value = 'review'
   await Promise.all([loadMine(), loadQueue(), loadHandovers()])
 }
+
+// 切页签时重新拉取，避免看到的还是上一次操作前的旧状态。
+watch(tab, () => action(refreshCurrent))
 
 const submit = () => action(async () => {
   const animalId = Number(form.animalId)
