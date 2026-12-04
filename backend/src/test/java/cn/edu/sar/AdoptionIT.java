@@ -3,12 +3,14 @@ package cn.edu.sar;
 import cn.edu.sar.common.api.BusinessException;
 import cn.edu.sar.domain.access.AccessModels.User;
 import cn.edu.sar.domain.access.AccessService;
+import cn.edu.sar.domain.adoption.AdoptionIntegration;
 import cn.edu.sar.domain.adoption.AdoptionModels.ApplicationView;
 import cn.edu.sar.domain.adoption.AdoptionService;
 import cn.edu.sar.persistence.access.AccessRepository;
 import cn.edu.sar.persistence.adoption.AdoptionRepository;
 import java.time.*;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,11 +30,13 @@ class AdoptionIT {
     @Autowired AccessService access;
     @Autowired AccessRepository accounts;
     @Autowired TestClock clock;
+    @Autowired StubIntegration stub;
 
     long admin;
 
     @BeforeEach void setup() {
         clock.now.set(Instant.parse("2026-12-01T00:00:00Z"));
+        stub.reset();
         var existing = accounts.byName("adoptionitadmin");
         admin = existing == null ? Long.parseLong(access.register("adoptionitadmin", PASSWORD, "领养管理员").id())
             : existing.id();
@@ -143,6 +147,8 @@ class AdoptionIT {
         assertThat(count("SELECT COUNT(*) FROM adoption_application WHERE id=? AND state='TERMINATED'", num(competitor.id()))).isEqualTo(1);
         assertThat(count("SELECT COUNT(*) FROM adoption_reservation WHERE animal_id=? AND active_key='ACTIVE'", animal)).isZero();
         assertThat(count("SELECT COUNT(*) FROM outbox_event WHERE event_type='ADOPTION_HANDED_OVER'")).isGreaterThanOrEqualTo(1);
+        assertThat(stub.careTransfers.get()).isEqualTo(1);
+        assertThat(stub.visitCreates.get()).isEqualTo(1);
     }
 
     @Test void repeatedConfirmationStaysSingleAdoption() {
@@ -163,6 +169,22 @@ class AdoptionIT {
             animal)).isEqualTo(1);
     }
 
+    /** 测试替身：真实实现由 C/E 合入后提供，这里只记录调用次数。 */
+    static class StubIntegration implements AdoptionIntegration {
+        final AtomicInteger adoptableChecks = new AtomicInteger();
+        final AtomicInteger careTransfers = new AtomicInteger();
+        final AtomicInteger visitCreates = new AtomicInteger();
+        void reset() { adoptableChecks.set(0); careTransfers.set(0); visitCreates.set(0); }
+        public boolean animalAvailable() { return true; }
+        public void requireAdoptable(long animalId) { adoptableChecks.incrementAndGet(); }
+        public void finishCareForAdoption(long actor, long animalId, long adopterId, long adoptionId) { careTransfers.incrementAndGet(); }
+        public boolean followUpAvailable() { return true; }
+        public void requireEligible(long applicantId) { }
+        public void createVisitsForAdoption(long adoptionId, long animalId, long applicantId, Instant handoverAt) { visitCreates.incrementAndGet(); }
+        public void releaseReservationForAnimal(long animalId, String reason) { }
+        public void endAdoptionOnDeath(long animalId, String basis) { }
+    }
+
     static class TestClock extends Clock {
         final AtomicReference<Instant> now = new AtomicReference<>(Instant.EPOCH);
         public ZoneId getZone() { return ZoneOffset.UTC; }
@@ -172,5 +194,6 @@ class AdoptionIT {
 
     @TestConfiguration static class Fixtures {
         @Bean @Primary TestClock adoptionClock() { return new TestClock(); }
+        @Bean @Primary StubIntegration adoptionIntegration() { return new StubIntegration(); }
     }
 }

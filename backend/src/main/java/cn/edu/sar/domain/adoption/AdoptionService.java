@@ -29,18 +29,22 @@ public class AdoptionService {
     private final AuditWriter audits;
     private final OutboxService events;
     private final Clock clock;
+    private final AdoptionIntegration integration;
 
-    public AdoptionService(AdoptionRepository repo, AuditWriter audits, OutboxService events, Clock clock) {
+    public AdoptionService(AdoptionRepository repo, AuditWriter audits, OutboxService events, Clock clock,
+                           org.springframework.beans.factory.ObjectProvider<AdoptionIntegration> integration) {
         this.repo = repo;
         this.audits = audits;
         this.events = events;
         this.clock = clock;
+        this.integration = integration.getIfAvailable(() -> AdoptionIntegration.UNAVAILABLE);
     }
 
     // ---------------------------------------------------------------- 申请
     @Transactional
     public ApplicationView submit(long actor, long animalId, String material, String requestId) {
         requireAnimal(animalId);
+        integration.requireAdoptable(animalId);
         String text = material(material);
         Instant now = clock.instant();
         long id = repo.insertApplication(animalId, actor, text, now);
@@ -117,6 +121,7 @@ public class AdoptionService {
                     Map.of("applicationId", Long.toString(applicationId), "decision", "REJECTED"));
             }
             case "APPROVE" -> {
+                integration.requireAdoptable(row.animalId());
                 try {
                     long reservationId = repo.insertReservation(applicationId, row.animalId(), now, now.plus(RESERVATION_TTL));
                     repo.insertHandover(reservationId, applicationId, row.animalId(), row.applicantId(), now);
@@ -185,7 +190,12 @@ public class AdoptionService {
         if (repo.hasActiveAdoption(application.animalId()))
             throw new BusinessException(HttpStatus.CONFLICT, "ADOPTION_CONFLICT", "该动物已有生效中的领养记录");
 
+        integration.requireAdoptable(application.animalId());
+        integration.requireEligible(application.applicantId());
         long adoptionId = repo.insertAdoption(application.animalId(), application.applicantId(), handoverId, now);
+        // 责任转移与回访建档必须和领养写入在同一事务内，任一步失败整体回滚。
+        integration.finishCareForAdoption(actor, application.animalId(), application.applicantId(), adoptionId);
+        integration.createVisitsForAdoption(adoptionId, application.animalId(), application.applicantId(), now);
         repo.finishHandover(handoverId);
         repo.releaseReservation(reservation.id(), "HANDED_OVER", now);
         repo.updateApplication(application.id(), "COMPLETED", null, application.decisionNote(), null,
