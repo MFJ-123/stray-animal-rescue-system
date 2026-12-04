@@ -6,10 +6,8 @@ import cn.edu.sar.domain.animalcare.AnimalModels.Animal;
 import cn.edu.sar.persistence.animalcare.AnimalRepository;
 import java.util.List;
 import java.util.Objects;
-import org.springframework.stereotype.Component;
 
 /** 把 C4 的“在照动物”接入 A 的资格暂停检查，补齐 CARE 责任提供方。 */
-@Component
 public class CareResponsibilityProvider implements ResponsibilityProvider {
     private final AnimalRepository animals;
 
