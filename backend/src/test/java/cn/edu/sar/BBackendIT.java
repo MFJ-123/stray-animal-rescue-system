@@ -55,8 +55,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = {"sar.outbox.enabled=false", "sar.rescue.reminder.enabled=false",
-    "spring.flyway.locations=classpath:db/migration,classpath:db/b-migration-fixtures"})
+@SpringBootTest(properties = {"sar.outbox.enabled=false", "sar.rescue.reminder.enabled=false"})
 @AutoConfigureMockMvc
 class BBackendIT {
     private static final String PASSWORD = "BFixtureOnly123";
@@ -85,9 +84,7 @@ class BBackendIT {
         assertThat(jdbc.queryForObject("SELECT VERSION()", String.class)).startsWith("8.0.46");
         assertThat(jdbc.queryForObject("SELECT DATABASE()", String.class)).startsWith("sar_b_");
         clock.now.set(Instant.parse("2026-12-02T03:00:00Z"));
-        String code = unique().substring(0, 24);
-        jdbc.update("INSERT INTO animal_type (code,name) VALUES (?,?)", code, "项目测试类型");
-        type = jdbc.queryForObject("SELECT id FROM animal_type WHERE code=?", Long.class, code);
+        type = jdbc.queryForObject("SELECT id FROM animal_type WHERE code='DOG'", Long.class);
         admin = user(false);
         reporter = user(false);
         owner = user(true);
@@ -128,7 +125,7 @@ class BBackendIT {
         var original = clues.report(reporter, key, body);
         assertThat(clues.report(reporter, key, body)).isEqualTo(original);
         long id = parseId(original.clueId());
-        expect(() -> clues.report(reporter, key, new Report(body.details(), List.of(72L))), "REQUEST_KEY_CONFLICT");
+        expect(() -> clues.report(reporter, key, new Report(body.details(), List.of(Long.MAX_VALUE))), "REQUEST_KEY_CONFLICT");
         var supplement = clues.supplement(reporter, id, 0, "追加材料", List.of());
         assertThat(supplement.state()).isEqualTo("PENDING_REVIEW");
         assertThatThrownBy(() -> clues.supplement(reporter, id, 0, "旧版本", List.of()))
@@ -284,8 +281,8 @@ class BBackendIT {
         var round1 = tasks.submitResult(owner, task, confirmed.version(), new ResultInput(ResultKind.RESCUED, DESCRIPTION,
             List.of(), "本轮暂未建立档案"));
         var rejected = tasks.accept(admin, task, round1.version(), TaskService.Decision.RETURN, "补充档案");
-        jdbc.update("INSERT INTO animal(type_id) VALUES (?)", type);
-        long animal = jdbc.queryForObject("SELECT id FROM animal WHERE type_id=?", Long.class, type);
+        jdbc.update("INSERT INTO animal(type_id, keeper_id, name, source, state, created_at, updated_at) VALUES (?, ?, '任务测试动物', '测试', 'CARE', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))", type, owner.id());
+        long animal = jdbc.queryForObject("SELECT id FROM animal WHERE keeper_id=?", Long.class, owner.id());
         var round2 = tasks.submitResult(owner, task, rejected.change().version(),
             new ResultInput(ResultKind.RESCUED, DESCRIPTION, List.of(animal), null));
         var accepted = tasks.accept(admin, task, round2.version(), TaskService.Decision.APPROVE, null);
@@ -387,7 +384,11 @@ class BBackendIT {
     }
 
     private Report reportInput() {
-        return new Report(new Details(type, "测试区域", LOCATION, clock.instant(), DESCRIPTION), List.of(71L));
+        String key = unique();
+        jdbc.update("INSERT INTO attachment(owner_id, storage_key, size_bytes, media_type, created_at) VALUES(?,?,32,'image/png',UTC_TIMESTAMP(6))",
+            reporter.id(), key);
+        long id = jdbc.queryForObject("SELECT id FROM attachment WHERE storage_key=?", Long.class, key);
+        return new Report(new Details(type, "测试区域", LOCATION, clock.instant(), DESCRIPTION), List.of(id));
     }
 
     private Change reported() { return clues.report(reporter, unique(), reportInput()); }
@@ -425,7 +426,6 @@ class BBackendIT {
     static class Fixtures {
         @Bean @Primary FixtureClock bClock() { return new FixtureClock(); }
         @Bean ResponsibilityProvider bCareTestResponsibilities() { return clearResponsibilities("CARE"); }
-        @Bean ResponsibilityProvider bFollowupTestResponsibilities() { return clearResponsibilities("FOLLOWUP"); }
 
         private ResponsibilityProvider clearResponsibilities(String module) {
             return new ResponsibilityProvider() {
@@ -434,27 +434,5 @@ class BBackendIT {
             };
         }
 
-        @Bean CRescuePort bAnimalCareFixture(JdbcTemplate jdbc) {
-            return new CRescuePort() {
-                @Override public void requireAnimalType(long actor, long type) {
-                    if (jdbc.queryForList("SELECT id FROM animal_type WHERE id=? AND active FOR SHARE", Long.class, type).isEmpty()) {
-                        throw invalid("未知动物分类");
-                    }
-                }
-                @Override public void bindAttachments(long actor, String type, long object, List<Long> attachments) {
-                    if (attachments.stream().anyMatch(id -> id != 71L)) throw forbidden();
-                }
-                @Override public Download authorizeDownload(long actor, String type, long object, long attachment) {
-                    if (attachment != 71L) throw missing();
-                    return new Download(id(attachment), "/test/attachment/" + attachment);
-                }
-                @Override public void checkAnimal(long actor, long animal) {
-                    if (jdbc.queryForList("SELECT id FROM animal WHERE id=? FOR UPDATE", Long.class, animal).isEmpty()) throw missing();
-                }
-                @Override public void checkPendingCareTransfer(long actor, long animal) {
-                    // The test-only animal schema has no care-transfer table.
-                }
-            };
-        }
     }
 }

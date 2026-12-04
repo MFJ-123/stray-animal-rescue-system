@@ -1,6 +1,10 @@
 package cn.edu.sar;
 
 import cn.edu.sar.domain.access.AccessService;
+import cn.edu.sar.domain.b.CRescueDependencies;
+import cn.edu.sar.domain.b.CRescuePort;
+import org.springframework.test.context.bean.override.convention.TestBean;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import cn.edu.sar.domain.access.SessionService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
@@ -18,10 +22,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = {"sar.outbox.enabled=false", "sar.rescue.reminder.enabled=false",
-    "spring.flyway.locations=classpath:db/migration,classpath:db/b-migration-fixtures"})
+@SpringBootTest(properties = {"sar.outbox.enabled=false", "sar.rescue.reminder.enabled=false"})
 @AutoConfigureMockMvc
 class BMissingCareIT {
+    @TestBean(enforceOverride = true) CRescueDependencies isolatedCare;
+    static CRescueDependencies isolatedCare() {
+        return new CRescueDependencies(new StaticListableBeanFactory().getBeanProvider(CRescuePort.class));
+    }
+
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired AccessService access;

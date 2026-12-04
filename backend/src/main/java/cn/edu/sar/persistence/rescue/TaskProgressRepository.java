@@ -36,6 +36,10 @@ public class TaskProgressRepository {
         this.json = json;
     }
 
+    public Optional<Progress> find(long id) {
+        return jdbc.sql("SELECT * FROM task_progress WHERE id = ?").param(id).query(this::map).optional();
+    }
+
     public List<Progress> findHistory(long taskId) {
         return jdbc.sql("SELECT * FROM task_progress WHERE task_id = ? ORDER BY created_at, id")
             .param(taskId).query(this::map).list();

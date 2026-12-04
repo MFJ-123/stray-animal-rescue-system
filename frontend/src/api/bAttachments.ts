@@ -1,13 +1,12 @@
 import type { AttachmentReference } from './clue'
 import { idList } from './bCommands'
 
-export interface AttachmentUpload {
-  upload(file: File): Promise<{ attachmentId: string }>
-}
-
 export function photoFiles(files: File[], maximum = 6) {
   if (files.length > maximum) throw new Error('最多选择 ' + maximum + ' 张照片')
-  if (files.some(file => !/^image\//i.test(file.type) || file.size === 0)) throw new Error('请选择有效的图片文件')
+  if (files.some(file => !['image/jpeg', 'image/png'].includes(file.type) || file.size === 0)) {
+    throw new Error('请选择有效的 JPEG 或 PNG 图片')
+  }
+  if (files.some(file => file.size > 5 * 1024 * 1024)) throw new Error('单张照片不能超过 5 MB')
   return files
 }
 

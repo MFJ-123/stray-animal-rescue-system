@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
+import { animalTypes, type AnimalType } from '../../api/animalcare'
 import { currentUser } from '../../api/access'
 import { attachmentIds } from '../../api/bAttachments'
 import { clueApi, type ClueChange } from '../../api/clue'
@@ -15,6 +16,19 @@ const locationIssue = ref('')
 const locating = ref(false)
 const saved = ref<ClueChange>()
 const action = useBAction()
+const types = ref<AnimalType[]>([])
+const typeError = ref(false)
+
+async function loadTypes() {
+  typeError.value = false
+  try {
+    types.value = (await animalTypes()).data
+  } catch {
+    typeError.value = true
+  }
+}
+
+onMounted(loadTypes)
 
 function locate() {
   locating.value = true
@@ -55,7 +69,16 @@ function submit() {
       </div>
       <form v-else @submit.prevent="submit">
         <fieldset class="b-form-grid" :disabled="action.busy.value">
-          <label>动物类别编号<input v-model.trim="form.typeId" inputmode="numeric" required /></label>
+          <label>动物类别
+            <select v-model="form.typeId" required>
+              <option value="" disabled>请选择动物类别</option>
+              <option v-for="type in types" :key="type.id" :value="type.id">{{ type.name }}</option>
+            </select>
+          </label>
+          <div v-if="typeError" class="b-span">
+            <p role="alert">动物类别暂时无法加载。</p>
+            <button type="button" class="b-button" @click="loadTypes">重新加载类别</button>
+          </div>
           <label>发现区域<input v-model.trim="form.region" maxlength="32" required /></label>
           <label class="b-span">文字地点<input ref="locationInput" v-model.trim="form.detailLocation" maxlength="500" required /></label>
           <div class="b-location b-span"><button type="button" class="b-button" :disabled="locating" @click="locate">{{ locating ? '正在定位…' : '尝试定位' }}</button>

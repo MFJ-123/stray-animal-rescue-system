@@ -2,7 +2,7 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
 
 const password = 'BrowserFixture123'
 const unique = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
-const photo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2xQAAAAASUVORK5CYII=', 'base64')
+const photo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR4nGMQSemhKWIYtWDUglELRi0YtWDUglELRi0YtWDUglELhooFAJ2AED27AFLAAAAAAElFTkSuQmCC', 'base64')
 
 async function mutate(api: APIRequestContext, path: string, data: unknown) {
   const csrf = await (await api.get('/api/v1/csrf')).json()
@@ -37,9 +37,7 @@ async function evidence(page: Page, path: string) {
 test('B rescues from report to closure and recovers 503 and a real stale version', async ({ page, browser, baseURL }, testInfo) => {
   const adminName = process.env.SAR_E2E_ADMIN_ACCOUNT
   const adminPassword = process.env.SAR_E2E_ADMIN_PASSWORD
-  const typeId = process.env.SAR_E2E_B_TYPE_ID
-  const attachmentId = process.env.SAR_E2E_B_ATTACHMENT_ID
-  test.skip(!adminName || !adminPassword || !typeId || !attachmentId, '建立独立 MySQL 和 B 的 C 接口测试夹具后执行')
+  test.skip(!adminName || !adminPassword, '通过真实 MySQL 与启用 C4 的应用执行')
   test.setTimeout(100_000)
 
   const options = { baseURL, viewport: testInfo.project.use.viewport }
@@ -78,7 +76,9 @@ test('B rescues from report to closure and recovers 503 and a real stale version
     const tag = '区域' + unique()
     const exactLocation = '仅执行人员可见-' + 'A'.repeat(160)
     const description = '发现一只需要救助的动物，位置仅通过线索提交给执行人员。' + 'A'.repeat(390)
-    await page.getByLabel('动物类别编号').fill(typeId!)
+    const types = (await (await page.request.get('/api/v1/animals/types')).json()).data as { code: string; id: string }[]
+    const typeId = types.find(type => type.code === 'CAT')!.id
+    await page.getByRole('combobox', { name: /动物类别/ }).selectOption(typeId, { timeout: 7000 })
     await page.getByLabel('发现区域').fill(tag)
     await page.getByLabel('文字地点').fill(exactLocation)
     await page.getByLabel('现场描述').fill(description)
@@ -87,7 +87,10 @@ test('B rescues from report to closure and recovers 503 and a real stale version
     await picker.setInputFiles(Array.from({ length: 7 }, (_, i) => ({ name: 'photo-' + i + '.png', mimeType: 'image/png', buffer: photo })))
     await expect(page.getByRole('alert')).toContainText('最多选择 6 张照片')
     await picker.setInputFiles({ name: '现场测试照片.png', mimeType: 'image/png', buffer: photo })
-    await page.getByLabel('已上传照片编号（必填）').fill(attachmentId!)
+    await page.getByRole('button', { name: '上传已选照片' }).click()
+    const uploaded = page.getByLabel('已上传照片编号（必填）')
+    await expect(uploaded).toHaveValue(/^[1-9]\d*$/)
+    const attachmentId = await uploaded.inputValue()
     await noOverflow(page)
 
     // Commit the first request on the actual backend, then simulate a lost response.
@@ -121,6 +124,16 @@ test('B rescues from report to closure and recovers 503 and a real stale version
 
     await admin.goto('/#/clue/review?clueId=' + clueId)
     await expect(admin.getByTestId('clue-state')).toHaveText('待审核')
+    const detail = await (await admin.request.get('/api/v1/clues/' + clueId)).json()
+    const reviewId = detail.data.history[0].reviewId
+    const attachment = await admin.request.get('/api/v1/clues/' + clueId + '/reviews/' + reviewId + '/attachments/' + attachmentId)
+    expect(attachment.status()).toBe(200)
+    const reference = (await attachment.json()).data
+    expect(reference.attachmentId).toBe(attachmentId)
+    const original = await admin.request.get(reference.downloadPath)
+    expect(original.headers()['content-type']).toBe('image/png')
+    expect(await original.body()).toEqual(photo)
+    expect((await volunteer.request.get(reference.downloadPath)).status()).toBe(403)
     await admin.getByLabel('公开摘要', { exact: true }).check()
     await admin.getByLabel('公开摘要内容').fill('已对现场情况进行核实。' + 'LONGSUMMARY'.repeat(28))
     await admin.getByRole('button', { name: '保存审核决定' }).click()

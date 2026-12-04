@@ -40,11 +40,11 @@ import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionTemplate;
 
-/** Dedicated, initially empty MySQL schemas. C fixture tables are visible only to this test. */
+/** Dedicated, initially empty MySQL schemas. The production migrations include C4, C5 and C6/C7. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class BMigrationIT {
     private static final Instant NOW = Instant.parse("2026-12-02T02:30:00.123456Z");
-    private static final List<Integer> VERSIONS = List.of(1, 2, 3, 4, 5, 7, 8, 9, 10, 11);
+    private static final List<Integer> VERSIONS = List.of(1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12);
     private static final List<String> B_TABLES = List.of(
         "clue", "clue_review", "clue_follow", "rescue_task", "participant", "task_progress", "task_animal"
     );
@@ -79,14 +79,14 @@ class BMigrationIT {
         assertThat(freshName).isNotEqualTo(upgradeName);
 
         Flyway freshFlyway = flyway(fresh, null);
-        assertThat(freshFlyway.migrate().migrationsExecuted).isEqualTo(10);
+        assertThat(freshFlyway.migrate().migrationsExecuted).isEqualTo(VERSIONS.size());
         verifyApplied(fresh, freshFlyway);
 
         assertThat(flyway(upgrade, "5").migrate().migrationsExecuted).isEqualTo(5);
         JdbcClient upgrading = JdbcClient.create(upgrade);
         long retainedAccount = insertAccount(upgrading);
         Flyway upgradeFlyway = flyway(upgrade, null);
-        assertThat(upgradeFlyway.migrate().migrationsExecuted).isEqualTo(5);
+        assertThat(upgradeFlyway.migrate().migrationsExecuted).isEqualTo(VERSIONS.size() - 5);
         verifyApplied(upgrade, upgradeFlyway);
         assertThat(upgrading.sql("SELECT COUNT(*) FROM account WHERE id = ?")
             .param(retainedAccount).query(Long.class).single()).isEqualTo(1L);
@@ -108,9 +108,11 @@ class BMigrationIT {
         participants = context.getBean(ParticipantRepository.class);
         progress = context.getBean(TaskProgressRepository.class);
         animals = context.getBean(TaskAnimalRepository.class);
-        jdbc.sql("INSERT INTO animal_type (code, name) VALUES ('DOG', '犬')").update();
+
+        assertThat(jdbc.sql("SELECT code FROM animal_type WHERE active ORDER BY id").query(String.class).list())
+            .containsExactly("DOG", "CAT", "OTHER");
         typeId = jdbc.sql("SELECT id FROM animal_type WHERE code = 'DOG'").query(Long.class).single();
-        jdbc.sql("INSERT INTO animal (type_id) VALUES (?)").param(typeId).update();
+        jdbc.sql("INSERT INTO animal (type_id, name, source, state, created_at, updated_at) VALUES (?, '数据库测试犬', '测试', 'CARE', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))").param(typeId).update();
         animalId = jdbc.sql("SELECT id FROM animal WHERE type_id = ?").param(typeId).query(Long.class).single();
     }
 
@@ -355,7 +357,7 @@ class BMigrationIT {
 
     private static Flyway flyway(DataSource source, String target) {
         var config = Flyway.configure().dataSource(source)
-            .locations("classpath:db/migration", "classpath:db/b-migration-fixtures")
+            .locations("classpath:db/migration")
             .cleanDisabled(true).validateMigrationNaming(true);
         if (target != null) config.target(target);
         return config.load();

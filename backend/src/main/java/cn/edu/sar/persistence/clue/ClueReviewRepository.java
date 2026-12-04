@@ -22,6 +22,11 @@ public class ClueReviewRepository {
 
     public ClueReviewRepository(JdbcClient jdbc) { this.jdbc = jdbc; }
 
+    public Optional<Review> find(long id) {
+        return jdbc.sql("SELECT * FROM clue_review WHERE id = ?")
+            .param(id).query(ClueReviewRepository::map).optional();
+    }
+
     public List<Review> findByClue(long clueId) {
         return jdbc.sql("SELECT * FROM clue_review WHERE clue_id = ? ORDER BY created_at, id")
             .param(clueId).query(ClueReviewRepository::map).list();
