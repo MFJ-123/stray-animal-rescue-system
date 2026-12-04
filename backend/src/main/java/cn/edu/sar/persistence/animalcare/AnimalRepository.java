@@ -113,6 +113,28 @@ public class AnimalRepository {
         Long value = jdbc.queryForObject("SELECT COUNT(*) FROM animal a " + where, Long.class, args.toArray());
         return value == null ? 0 : value;
     }
+    /** 公开列表与公开详情使用同一可见条件：可申请且未确认死亡。 */
+    public List<Animal> publicList(Long typeId, String keyword, int offset, int limit) {
+        var args = new ArrayList<Object>();
+        String where = publicWhere(typeId, keyword, args);
+        args.add(limit); args.add(offset);
+        return jdbc.query(BASE + where + " ORDER BY a.id DESC LIMIT ? OFFSET ?", animals, args.toArray());
+    }
+    public long publicCount(Long typeId, String keyword) {
+        var args = new ArrayList<Object>();
+        String where = publicWhere(typeId, keyword, args);
+        Long value = jdbc.queryForObject("SELECT COUNT(*) FROM animal a " + where, Long.class, args.toArray());
+        return value == null ? 0 : value;
+    }
+    private String publicWhere(Long typeId, String keyword, List<Object> args) {
+        var sql = new StringBuilder("WHERE a.state='AVAILABLE' AND a.death_confirmed=FALSE ");
+        if (typeId != null) { sql.append("AND a.type_id=? "); args.add(typeId); }
+        if (keyword != null && !keyword.isBlank()) {
+            sql.append("AND (a.name LIKE ? OR a.traits LIKE ?) ");
+            args.add("%" + keyword + "%"); args.add("%" + keyword + "%");
+        }
+        return sql.toString();
+    }
     private String where(String state, Long typeId, String keyword, Long keeperId, boolean includeArchived, List<Object> args) {
         var sql = new StringBuilder("WHERE 1=1 ");
         if (!includeArchived) sql.append("AND a.state<>'ARCHIVED' ");
@@ -221,8 +243,8 @@ public class AnimalRepository {
     }
 
     public List<Long> animalsKeptBy(long keeper) {
-        return jdbc.queryForList("SELECT id FROM animal WHERE keeper_id=? AND state IN ('CARE','AVAILABLE','PAUSED','RESERVED') ORDER BY id",
-            Long.class, keeper);
+        return jdbc.queryForList("SELECT id FROM animal WHERE keeper_id=? AND death_confirmed=FALSE "
+            + "AND state IN ('CARE','AVAILABLE','PAUSED','RESERVED') ORDER BY id", Long.class, keeper);
     }
     public List<Long> availableAnimalIds() {
         return jdbc.queryForList("SELECT id FROM animal WHERE state='AVAILABLE' AND death_confirmed=FALSE ORDER BY id", Long.class);
