@@ -108,6 +108,22 @@ class AdoptionIT {
         assertThat(count("SELECT COUNT(*) FROM adoption WHERE animal_id=?", animal)).isZero();
     }
 
+    @Test void applicantRepeatingConfirmationNeverCreatesAdoption() {
+        long animal = animal();
+        var adopter = user();
+        var application = adoptions.submit(id(adopter), animal, "重复点击确认不应生成领养记录。", "req-submit-r1");
+        var reserved = adoptions.review(admin, num(application.id()), "APPROVE", "", 1, application.version(), "req-review-r1");
+        adoptions.acknowledgeCondition(id(adopter), num(reserved.id()), 1);
+
+        for (int i = 0; i < 3; i++) {
+            var repeated = adoptions.confirmHandover(id(adopter), num(reserved.handoverId()), 0, "req-confirm-r" + i);
+            assertThat(repeated.adopterConfirmed()).isTrue();
+            assertThat(repeated.staffConfirmed()).isFalse();
+        }
+
+        assertThat(count("SELECT COUNT(*) FROM adoption WHERE animal_id=?", animal)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM adoption_application WHERE id=? AND state='RESERVED'", num(reserved.id()))).isEqualTo(1);
+    }
     @Test void bothConfirmationsCreateOneAdoptionAndTerminateOtherApplications() {
         long animal = animal();
         var adopter = user();

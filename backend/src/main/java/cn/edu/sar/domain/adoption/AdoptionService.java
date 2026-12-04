@@ -170,9 +170,9 @@ public class AdoptionService {
         if (applicant && !repo.acknowledged(application.id(), application.conditionVersion()))
             throw new BusinessException(HttpStatus.CONFLICT, "CONDITION_NOT_ACKNOWLEDGED", "请先确认当前版本的领养条件与承诺");
 
-        // 同一账号既是申请人又是管理员时，先记申请人确认，再次调用才记管理员确认。
-        boolean adopterSide = applicant && handover.adopterConfirmedAt() == null;
-        if (adopterSide) repo.confirmAdopter(handoverId, now);
+        // 按当前身份严格区分两方：申请人只能记申请人确认，管理员只能记管理员确认。
+        // 同一方重复确认只保留本方结果（SQL 用 COALESCE 保留首次时间），不会因为重复操作转成另一方。
+        if (applicant) repo.confirmAdopter(handoverId, now);
         else repo.confirmStaff(handoverId, actor, now);
         HandoverRow updated = repo.handover(handoverId, true);
         audits.append(new AuditWriter.Change(actor, "ADOPTION", "HANDOVER", handoverId, "CONFIRM_HANDOVER",
