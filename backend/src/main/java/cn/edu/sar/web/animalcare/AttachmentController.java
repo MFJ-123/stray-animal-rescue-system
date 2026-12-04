@@ -7,7 +7,6 @@ import cn.edu.sar.common.web.PublicRead;
 import cn.edu.sar.domain.animalcare.AnimalModels.Attachment;
 import cn.edu.sar.domain.animalcare.AttachmentService;
 import jakarta.servlet.http.HttpServletRequest;
-import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.http.CacheControl;
@@ -41,21 +40,20 @@ public class AttachmentController {
     @GetMapping("/attachments/{id}")
     public ResponseEntity<byte[]> read(@PathVariable long id, HttpServletRequest request) {
         objects.require(actor(request), "ATTACHMENT", Long.toString(id), "READ");
-        return download(files.read(id, false), false);
+        return download(files.read(id, false));
     }
 
     @PublicRead @GetMapping("/public/attachments/{id}")
     public ResponseEntity<byte[]> readPublic(@PathVariable long id) {
         objects.projectPublic("ATTACHMENT", Long.toString(id), Map.of("id", Long.toString(id)));
-        return download(files.read(id, true), true);
+        return download(files.read(id, true));
     }
 
-    private ResponseEntity<byte[]> download(AttachmentService.Download download, boolean publicVariant) {
+    private ResponseEntity<byte[]> download(AttachmentService.Download download) {
         String type = download.mediaType() == null ? MediaType.APPLICATION_OCTET_STREAM_VALUE : download.mediaType();
         return ResponseEntity.ok()
             .contentType(MediaType.parseMediaType(type))
-            .cacheControl(publicVariant ? CacheControl.maxAge(Duration.ofMinutes(10)).cachePublic()
-                : CacheControl.noStore())
+            .cacheControl(CacheControl.noStore())
             .header("X-Content-Type-Options", "nosniff")
             .body(download.content());
     }
