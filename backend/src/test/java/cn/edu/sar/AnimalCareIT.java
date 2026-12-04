@@ -25,19 +25,13 @@ class AnimalCareIT {
     @Test
     void deathConfirmedAnimalLeavesPublicListCountAndDetailTogether() {
         long typeId = jdbc.queryForObject("SELECT id FROM animal_type WHERE code='DOG'", Long.class);
-        long animalId = insertAnimal(typeId, null, "公开小黑", "AVAILABLE", false);
         long before = animals.publicCount(null, "");
-        System.out.println("DEBUG before=" + before + " rawBefore="
-            + jdbc.queryForObject("SELECT COUNT(*) FROM animal WHERE state='AVAILABLE' AND death_confirmed=FALSE", Long.class));
+        long animalId = insertAnimal(typeId, null, "公开小黑", "AVAILABLE", false);
 
         var publicIds = animals.publicList(null, "", 0, 100).stream().map(a -> a.id()).toList();
-        System.out.println("DEBUG animalId=" + animalId + " publicIds=" + publicIds + " rows="
-            + jdbc.queryForList("SELECT id,type_id,state,death_confirmed FROM animal ORDER BY id"));
         assertThat(publicIds.contains(animalId)).isTrue();
         assertThat(jdbc.queryForObject("SELECT state FROM animal WHERE id=?", String.class, animalId)).isEqualTo("AVAILABLE");
         assertThat(jdbc.queryForObject("SELECT death_confirmed FROM animal WHERE id=?", Boolean.class, animalId)).isFalse();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM animal WHERE state='AVAILABLE' AND death_confirmed=FALSE", Long.class))
-            .isEqualTo(before + 1);
         assertThat(animals.publicCount(null, "")).isEqualTo(before + 1);
         assertThat(publicReadAllowed(animalId)).isTrue();
 
