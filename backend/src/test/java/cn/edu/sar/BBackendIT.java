@@ -5,6 +5,7 @@ import cn.edu.sar.domain.access.AccessService;
 import cn.edu.sar.domain.access.AccessModels.Responsibility;
 import cn.edu.sar.domain.access.ResponsibilityProvider;
 import cn.edu.sar.domain.access.SessionService;
+import cn.edu.sar.domain.animalcare.AnimalCareService;
 import cn.edu.sar.domain.b.BCommands.Actor;
 import cn.edu.sar.domain.b.BCommands.Change;
 import cn.edu.sar.domain.b.CRescueDependencies;
@@ -20,6 +21,7 @@ import cn.edu.sar.domain.rescue.TaskService.ResultInput;
 import cn.edu.sar.domain.rescue.TaskService.ResultKind;
 import cn.edu.sar.domain.rescue.TaskWorkflowOperations.ProgressInput;
 import cn.edu.sar.domain.workflow.RescueWorkflow;
+import cn.edu.sar.persistence.animalcare.AnimalRepository;
 import cn.edu.sar.persistence.clue.ClueRepository.Details;
 import cn.edu.sar.persistence.rescue.RescueTaskRepository.NewTask;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -66,6 +68,8 @@ class BBackendIT {
     @Autowired AccessService access;
     @Autowired SessionService sessions;
     @Autowired ClueService clues;
+    @Autowired AnimalCareService care;
+    @Autowired AnimalRepository animals;
     @Autowired RescueWorkflow workflow;
     @Autowired TaskService tasks;
     @Autowired TaskQueries queries;
@@ -311,6 +315,53 @@ class BBackendIT {
             .state()).isEqualTo("CLOSED");
     }
 
+    @Test void confirmedDeathBlocksNewRescueAssociationAndPreservesAuthorizedHistory() throws Exception {
+        jdbc.update("""
+            INSERT INTO animal(type_id, keeper_id, name, source, state, created_at, updated_at)
+            VALUES (?, ?, '任务测试动物', '测试', 'CARE', UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))
+            """, type, owner.id());
+        long animalId = jdbc.queryForObject("SELECT id FROM animal WHERE keeper_id=?", Long.class, owner.id());
+        var historicalTask = create(verify(reported()), owner.id(), 0);
+        long historicalId = parseId(historicalTask.taskId());
+        var historicalRun = workflow.startTask(owner, historicalId, historicalTask.version());
+        var result = new ResultInput(ResultKind.RESCUED, DESCRIPTION, List.of(animalId), null);
+        var submitted = tasks.submitResult(owner, historicalId, historicalRun.version(), result);
+        tasks.accept(admin, historicalId, submitted.version(), TaskService.Decision.APPROVE, null);
+
+        var report = care.reportDeath(owner.id(), animalId, clock.instant(), "照护期间发现动物死亡并登记事实", List.of(), unique());
+        assertThat(care.reviewDeath(admin.id(), animalId, parseId(report.reportId()), "CONFIRMED",
+            "确认事实记录与复核材料内容相符", List.of(), report.version(), unique()).deathConfirmed()).isTrue();
+        var animal = animals.find(animalId, false);
+        assertThat(animal.deathPending()).isFalse();
+        assertThat(animal.deathConfirmed()).isTrue();
+        assertThat(animal.state()).isEqualTo("CARE");
+
+        var newTask = create(verify(reported()), owner.id(), 0);
+        long newId = parseId(newTask.taskId());
+        var running = workflow.startTask(owner, newId, newTask.version());
+        var csrf = mvc.perform(get("/api/v1/csrf")).andExpect(status().isOk())
+            .andReturn().getResponse().getCookie("XSRF-TOKEN");
+        assertThat(csrf).isNotNull();
+        mvc.perform(post("/api/v1/tasks/" + newId + "/result").cookie(session(owner), csrf)
+            .header("X-XSRF-TOKEN", csrf.getValue()).contentType("application/json")
+            .content(json.writeValueAsString(Map.of("expectedVersion", running.version(), "kind", "RESCUED",
+                "detail", DESCRIPTION, "animalIds", List.of(id(animalId))))))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ANIMAL_DEATH_CONFIRMED"));
+        assertThat(count("SELECT COUNT(*) FROM task_animal WHERE task_id=?", newId)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM task_progress WHERE task_id=? AND kind='RESULT_SUBMITTED'", newId)).isZero();
+        assertThat(state(newTask)).isEqualTo("IN_PROGRESS");
+
+        var history = mvc.perform(get("/api/v1/tasks/" + historicalId).cookie(session(admin)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.task.state").value("COMPLETED"))
+            .andReturn().getResponse();
+        var progress = json.readTree(history.getContentAsByteArray()).at("/data/progress");
+        assertThat(progress).anySatisfy(entry -> {
+            assertThat(entry.path("kind").asText()).isEqualTo("RESULT_SUBMITTED");
+            assertThat(entry.path("animalIds")).isEqualTo(json.valueToTree(List.of(id(animalId))));
+        });
+        assertThat(count("SELECT COUNT(*) FROM task_animal WHERE task_id=? AND animal_id=?", historicalId, animalId)).isOne();
+    }
+
     @Test void crossPackageBlockersCancellationMergeAndReopen() {
         var source = verify(reported());
         var target = verify(reported());
@@ -440,7 +491,6 @@ class BBackendIT {
     @TestConfiguration(proxyBeanMethods = false)
     static class Fixtures {
         @Bean @Primary FixtureClock bClock() { return new FixtureClock(); }
-        @Bean ResponsibilityProvider bCareTestResponsibilities() { return clearResponsibilities("CARE"); }
 
         @Bean
         @ConditionalOnMissingBean(name = "followUpResponsibility")

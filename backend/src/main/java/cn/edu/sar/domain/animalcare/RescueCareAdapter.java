@@ -64,6 +64,9 @@ public class RescueCareAdapter implements CRescuePort {
             throw new BusinessException(HttpStatus.NOT_FOUND, "ANIMAL_NOT_FOUND", "动物档案不存在");
         }
         objects.require(actorId, "ANIMAL", Long.toString(animalId), "READ");
+        if (animal.deathConfirmed()) {
+            throw new BusinessException(HttpStatus.CONFLICT, "ANIMAL_DEATH_CONFIRMED", "已确认死亡的动物不能新增救助关联");
+        }
         if ("ARCHIVED".equals(animal.state()) || animal.deathPending()) {
             throw new BusinessException(HttpStatus.CONFLICT, "ANIMAL_STATE_INVALID", "动物档案当前状态不允许关联");
         }
