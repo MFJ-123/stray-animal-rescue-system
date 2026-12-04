@@ -17,6 +17,10 @@ spring:
   mvc:
     problemdetails:
       enabled: false
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 30MB
 server:
   address: ${SAR_BIND_ADDRESS:127.0.0.1}
   port: ${SAR_PORT:8080}
@@ -38,3 +42,10 @@ sar:
   outbox:
     enabled: ${SAR_OUTBOX_ENABLED:true}
     delay-ms: 5000
+  attachments:
+    root: ${SAR_ATTACHMENTS_ROOT:./data/attachments}
+    cleanup-enabled: ${SAR_ATTACHMENTS_CLEANUP_ENABLED:true}
+    cleanup-cron: 0 30 3 * * *
+  care:
+    reminder-enabled: ${SAR_CARE_REMINDER_ENABLED:true}
+    reminder-delay-ms: 1800000
