@@ -45,6 +45,8 @@ public class AdoptionService {
     public ApplicationView submit(long actor, long animalId, String material, String requestId) {
         requireAnimal(animalId);
         integration.requireAdoptable(animalId);
+        // 受限用户在任何入口都不能推进：提交阶段就拒绝。
+        integration.requireEligible(actor);
         String text = material(material);
         Instant now = clock.instant();
         long id = repo.insertApplication(animalId, actor, text, now);
@@ -122,6 +124,8 @@ public class AdoptionService {
             }
             case "APPROVE" -> {
                 integration.requireAdoptable(row.animalId());
+                // 资格在提交后被暂停时，审核通过这一入口也必须拦住。
+                integration.requireEligible(row.applicantId());
                 try {
                     long reservationId = repo.insertReservation(applicationId, row.animalId(), now, now.plus(RESERVATION_TTL));
                     repo.insertHandover(reservationId, applicationId, row.animalId(), row.applicantId(), now);
@@ -147,10 +151,16 @@ public class AdoptionService {
         ApplicationRow row = owned(applicationId, actor, true);
         if (!Set.of("RESERVED", "SUBMITTED", "UNDER_REVIEW").contains(row.state()))
             throw new BusinessException(HttpStatus.CONFLICT, "INVALID_STATE", "当前状态不能确认领养条件");
-        if (conditionVersion != row.conditionVersion())
+        // 以 C 当前发布的版本为准；申请里保存的旧版本不允许继续使用。
+        long current = integration.currentConditionVersion(row.animalId());
+        if (conditionVersion != current)
             throw new BusinessException(HttpStatus.CONFLICT, "CONDITION_VERSION_CONFLICT",
-                "领养条件已更新，请阅读新版本后重新确认", Map.of("currentVersion", row.conditionVersion()));
-        repo.acknowledgeCondition(applicationId, conditionVersion, clock.instant());
+                "领养条件已更新，请阅读当前版本后重新确认", Map.of("currentVersion", current));
+        Instant now = clock.instant();
+        if (row.conditionVersion() != current)
+            repo.updateApplication(applicationId, row.state(), null, row.decisionNote(), null,
+                current, row.version(), now);
+        repo.acknowledgeCondition(applicationId, current, now);
     }
 
     // ---------------------------------------------------------------- 交接
@@ -171,6 +181,14 @@ public class AdoptionService {
         ReservationRow reservation = repo.reservationByApplication(application.id(), true);
         if (reservation == null || !reservation.active())
             throw new BusinessException(HttpStatus.CONFLICT, "RESERVATION_EXPIRED", "预留已到期或被释放，请重新申请");
+
+        // C 可能在申请人确认之后更新条件版本；交接前必须核对当前有效版本，
+        // 否则“确认旧版本、条件已变”的申请会被错误接受。
+        long currentCondition = integration.currentConditionVersion(application.animalId());
+        if (currentCondition != application.conditionVersion())
+            throw new BusinessException(HttpStatus.CONFLICT, "CONDITION_VERSION_CONFLICT",
+                "领养条件已更新，需申请人确认最新版本后再交接",
+                Map.of("currentVersion", currentCondition, "acknowledgedVersion", application.conditionVersion()));
 
         if (applicant && !repo.acknowledged(application.id(), application.conditionVersion()))
             throw new BusinessException(HttpStatus.CONFLICT, "CONDITION_NOT_ACKNOWLEDGED", "请先确认当前版本的领养条件与承诺");

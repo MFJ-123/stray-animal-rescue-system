@@ -96,6 +96,7 @@ class AdoptionIT {
 
     @Test void singleConfirmationDoesNotCreateAdoption() {
         long animal = animal();
+        stub.conditionVersion.set(2);
         var applicant = adoptions.submit(id(user()), animal, "家庭成员均同意领养，居住条件稳定。", "req-submit-6");
         var reserved = adoptions.review(admin, num(applicant.id()), "APPROVE", "", 2, applicant.version(), "req-review-6");
 
@@ -130,6 +131,7 @@ class AdoptionIT {
     }
     @Test void bothConfirmationsCreateOneAdoptionAndTerminateOtherApplications() {
         long animal = animal();
+        stub.conditionVersion.set(3);
         var adopter = user();
         var first = adoptions.submit(id(adopter), animal, "愿意签署领养协议并接受三次回访。", "req-submit-7");
         var competitor = adoptions.submit(id(user()), animal, "同样希望领养，希望被优先考虑。", "req-submit-8");
@@ -151,6 +153,67 @@ class AdoptionIT {
         assertThat(stub.visitCreates.get()).isEqualTo(1);
     }
 
+    @Test void restrictedApplicantIsRejectedAtSubmitAndReview() {
+        long animal = animal();
+        var applicant = user();
+
+        stub.blocked = true;
+        assertThatThrownBy(() -> adoptions.submit(id(applicant), animal, "受限用户尝试提交申请。", "req-submit-b1"))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo("APPLICANT_RESTRICTED"));
+
+        stub.blocked = false;
+        var application = adoptions.submit(id(applicant), animal, "资格正常时提交申请，稍后被限制。", "req-submit-b2");
+        stub.blocked = true;
+        assertThatThrownBy(() -> adoptions.review(admin, num(application.id()), "APPROVE", "", 1,
+                application.version(), "req-review-b1"))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo("APPLICANT_RESTRICTED"));
+        assertThat(count("SELECT COUNT(*) FROM adoption_reservation WHERE animal_id=? AND active_key='ACTIVE'", animal)).isZero();
+    }
+
+    @Test void conditionVersionUpdatedAfterAckBlocksHandover() {
+        long animal = animal();
+        var adopter = user();
+        var application = adoptions.submit(id(adopter), animal, "先按旧版本确认，随后条件被更新。", "req-submit-c1");
+        var reserved = adoptions.review(admin, num(application.id()), "APPROVE", "", 1, application.version(), "req-review-c1");
+        adoptions.acknowledgeCondition(id(adopter), num(reserved.id()), 1);
+
+        // C 在申请人确认之后发布了新版本
+        stub.conditionVersion.set(2);
+        assertThatThrownBy(() -> adoptions.confirmHandover(id(adopter), num(reserved.handoverId()), 0, "req-confirm-c1"))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo("CONDITION_VERSION_CONFLICT"));
+
+        // 按新版本重新确认后，申请记录的版本与 C 同步，交接可以继续
+        adoptions.acknowledgeCondition(id(adopter), num(reserved.id()), 2);
+        var confirmed = adoptions.confirmHandover(id(adopter), num(reserved.handoverId()), 0, "req-confirm-c2");
+        assertThat(confirmed.adopterConfirmed()).isTrue();
+        assertThat(confirmVersionOf(num(reserved.id()))).isEqualTo(2);
+    }
+
+    private long confirmVersionOf(long applicationId) {
+        return count("SELECT condition_version FROM adoption_application WHERE id=?", applicationId);
+    }
+
+    @Test void visitCreationFailureRollsBackWholeHandover() {
+        long animal = animal();
+        var adopter = user();
+        var application = adoptions.submit(id(adopter), animal, "交接时模拟回访创建失败。", "req-submit-d1");
+        var reserved = adoptions.review(admin, num(application.id()), "APPROVE", "", 1, application.version(), "req-review-d1");
+        adoptions.acknowledgeCondition(id(adopter), num(reserved.id()), 1);
+        adoptions.confirmHandover(id(adopter), num(reserved.handoverId()), 0, "req-confirm-d1");
+
+        stub.failVisits = true;
+        var handover = repo.handover(num(reserved.handoverId()), false);
+        assertThatThrownBy(() -> adoptions.confirmHandover(admin, num(reserved.handoverId()), handover.version(), "req-confirm-d2"))
+            .isInstanceOf(IllegalStateException.class);
+
+        // 领养记录、状态、预留、交接、事件全部回滚
+        assertThat(count("SELECT COUNT(*) FROM adoption WHERE animal_id=?", animal)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM adoption_application WHERE id=? AND state='RESERVED'", num(reserved.id()))).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM adoption_reservation WHERE animal_id=? AND active_key='ACTIVE'", animal)).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM adoption_handover WHERE id=? AND state='PENDING'", num(reserved.handoverId()))).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM outbox_event WHERE event_type='ADOPTION_HANDED_OVER' AND object_id NOT IN (SELECT id FROM adoption)")).isZero();
+    }
+
     @Test void repeatedConfirmationStaysSingleAdoption() {
         long animal = animal();
         var adopter = user();
@@ -169,18 +232,35 @@ class AdoptionIT {
             animal)).isEqualTo(1);
     }
 
-    /** 测试替身：真实实现由 C/E 合入后提供，这里只记录调用次数。 */
+    /** 测试替身：真实实现由 C/E 合入后提供，这里模拟校验结果与调用次数。 */
     static class StubIntegration implements AdoptionIntegration {
         final AtomicInteger adoptableChecks = new AtomicInteger();
+        final AtomicInteger eligibleChecks = new AtomicInteger();
         final AtomicInteger careTransfers = new AtomicInteger();
         final AtomicInteger visitCreates = new AtomicInteger();
-        void reset() { adoptableChecks.set(0); careTransfers.set(0); visitCreates.set(0); }
+        final java.util.concurrent.atomic.AtomicLong conditionVersion = new java.util.concurrent.atomic.AtomicLong(1);
+        volatile boolean blocked = false;      // 模拟申请人被限制
+        volatile boolean failVisits = false;   // 模拟回访创建失败
+
+        void reset() {
+            adoptableChecks.set(0); eligibleChecks.set(0); careTransfers.set(0); visitCreates.set(0);
+            conditionVersion.set(1); blocked = false; failVisits = false;
+        }
+
         public boolean animalAvailable() { return true; }
         public void requireAdoptable(long animalId) { adoptableChecks.incrementAndGet(); }
         public void finishCareForAdoption(long actor, long animalId, long adopterId, long adoptionId) { careTransfers.incrementAndGet(); }
         public boolean followUpAvailable() { return true; }
-        public void requireEligible(long applicantId) { }
-        public void createVisitsForAdoption(long adoptionId, long animalId, long applicantId, Instant handoverAt) { visitCreates.incrementAndGet(); }
+        public void requireEligible(long applicantId) {
+            eligibleChecks.incrementAndGet();
+            if (blocked) throw new cn.edu.sar.common.api.BusinessException(
+                org.springframework.http.HttpStatus.CONFLICT, "APPLICANT_RESTRICTED", "申请人领养资格受限");
+        }
+        public long currentConditionVersion(long animalId) { return conditionVersion.get(); }
+        public void createVisitsForAdoption(long adoptionId, long animalId, long applicantId, Instant handoverAt) {
+            visitCreates.incrementAndGet();
+            if (failVisits) throw new IllegalStateException("回访计划创建失败");
+        }
         public void releaseReservationForAnimal(long animalId, String reason) { }
         public void endAdoptionOnDeath(long animalId, String basis) { }
     }

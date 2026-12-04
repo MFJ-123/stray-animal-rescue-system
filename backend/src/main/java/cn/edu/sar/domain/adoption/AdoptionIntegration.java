@@ -27,6 +27,12 @@ public interface AdoptionIntegration {
     /** 申请人领养资格校验：被人工限制或存在未结严重事件时拒绝。 */
     void requireEligible(long applicantId);
 
+    /**
+     * C 当前有效的领养条件版本。交接前必须读取并核对，
+     * 防止“申请人确认的是旧版本、条件随后被更新”仍被接受。
+     */
+    long currentConditionVersion(long animalId);
+
     /** 交接完成后建立第 7、30、90 日三次回访，必须与领养写入同一事务。 */
     void createVisitsForAdoption(long adoptionId, long animalId, long applicantId, Instant handoverAt);
 
@@ -43,6 +49,7 @@ public interface AdoptionIntegration {
             throw unavailable("动物照护");
         }
         @Override public void requireEligible(long applicantId) { throw unavailable("退养回访"); }
+        @Override public long currentConditionVersion(long animalId) { throw unavailable("动物照护"); }
         @Override public void createVisitsForAdoption(long adoptionId, long animalId, long applicantId, Instant handoverAt) {
             throw unavailable("退养回访");
         }
