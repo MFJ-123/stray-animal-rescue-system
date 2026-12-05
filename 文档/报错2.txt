@@ -1,0 +1,120 @@
+Run npm run test:e2e
+  npm run test:e2e
+  shell: /usr/bin/bash -e {0}
+  env:
+    SAR_DB_URL: jdbc:mysql://127.0.0.1:3306/sar_foundation_ci?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&characterEncoding=UTF-8
+    SAR_DB_USER: sar_ci
+    SAR_DB_PASSWORD: ci-only-disposable
+    SAR_PORT: 8080
+    SAR_E2E_URL: http://127.0.0.1:8080
+    JAVA_HOME: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+    JAVA_HOME_17_X64: /opt/hostedtoolcache/Java_Temurin-Hotspot_jdk/17.0.21-2/x64
+    MAVEN_ARGS: -ntp
+    SAR_E2E_ADMIN_ACCOUNT: accessitadmin
+    SAR_E2E_ADMIN_PASSWORD: FixtureOnly123
+
+> sar-frontend@0.1.0 test:e2e
+> playwright test
+
+
+Running 18 tests using 1 worker
+
+  ✓   1 [desktop] › e2e/access.spec.ts:17:1 › register, login, profile, volunteer application and password change (2.2s)
+  ✓   2 [desktop] › e2e/access.spec.ts:50:1 › admin can configure roles, review qualification and see suspension dependencies (1.6s)
+  ✓   3 [desktop] › e2e/access.spec.ts:87:1 › ordinary user cannot access management data (615ms)
+  ✓   4 [desktop] › e2e/access.spec.ts:96:1 › lost profile response can be retried with the same key and only one version change (792ms)
+  ✓   5 [desktop] › e2e/foundation.spec.ts:3:1 › page reaches the real backend and MySQL, navigation and reload work (469ms)
+  ✓   6 [desktop] › e2e/foundation.spec.ts:26:1 › dependency failure is visible and retry recovers (255ms)
+  ✓   7 [desktop] › e2e/foundation.spec.ts:36:1 › unknown page offers a route home (264ms)
+  ✘   8 [desktop] › e2e/operations.spec.ts:15:1 › admin filters audit, appends correction and inspects retained pending events (6.2s)
+  ✓   9 [desktop] › e2e/operations.spec.ts:53:1 › ordinary account cannot read audit or event management (752ms)
+  ✓  10 [mobile] › e2e/access.spec.ts:17:1 › register, login, profile, volunteer application and password change (1.8s)
+  ✓  11 [mobile] › e2e/access.spec.ts:50:1 › admin can configure roles, review qualification and see suspension dependencies (1.6s)
+  ✓  12 [mobile] › e2e/access.spec.ts:87:1 › ordinary user cannot access management data (576ms)
+  ✓  13 [mobile] › e2e/access.spec.ts:96:1 › lost profile response can be retried with the same key and only one version change (768ms)
+  ✓  14 [mobile] › e2e/foundation.spec.ts:3:1 › page reaches the real backend and MySQL, navigation and reload work (437ms)
+  ✓  15 [mobile] › e2e/foundation.spec.ts:26:1 › dependency failure is visible and retry recovers (257ms)
+  ✓  16 [mobile] › e2e/foundation.spec.ts:36:1 › unknown page offers a route home (222ms)
+  ✘  17 [mobile] › e2e/operations.spec.ts:15:1 › admin filters audit, appends correction and inspects retained pending events (6.1s)
+  ✓  18 [mobile] › e2e/operations.spec.ts:53:1 › ordinary account cannot read audit or event management (737ms)
+
+
+  1) [desktop] › e2e/operations.spec.ts:15:1 › admin filters audit, appends correction and inspects retained pending events 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: locator('main')
+    Expected substring: "尚未接入消息处理服务"
+    Received string:    "运营管理事件投递监控查看待处理事件和失败重试情况，业务结果可独立查询。处理概况50待处理2处理中0等待重试0需要人工处理7已完成最早未完成事件：2026/11/17 08:00:00已接入：VISIT_REMINDER。其他类型的事件继续等待对应服务。处理状态全部状态待处理处理中等待重试需要人工处理已完成刷新事件共 59 条；页面仅展示处理摘要。#67 · 审计追加纠错待处理ACCOUNT #108 · 已领取 0 次登记：2026/12/1 22:09:58 · 最早可处理：2026/12/1 22:09:58#66 · 账户或资格变化待处理ACCOUNT #108 · 已领取 0 次登记：2026/12/1 22:09:57 · 最早可处理：2026/12/1 22:09:57#65 · 账户或资格变化待处理ACCOUNT #105 · 已领取 0 次登记：2026/12/1 22:09:54 · 最早可处理：2026/12/1 22:09:54#64 · 账户或资格变化待处理ACCOUNT #90 · 已领取 0 次登记：2026/12/1 22:09:53 · 最早可处理：2026/12/1 22:09:53#63 · 账户或资格变化待处理ACCOUNT #105 · 已领取 0 次登记：2026/12/1 22:09:53 · 最早可处理：2026/12/1 22:09:53#62 · 账户或资格变化待处理ACCOUNT #104 · 已领取 0 次登记：2026/12/1 22:09:52 · 最早可处理：2026/12/1 22:09:52#61 · 账户或资格变化待处理ACCOUNT #104 · 已领取 0 次登记：2026/12/1 22:09:52 · 最早可处理：2026/12/1 22:09:52#60 · 账户或资格变化待处理ACCOUNT #102 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#59 · 账户或资格变化待处理ACCOUNT #102 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#58 · 账户或资格变化待处理ACCOUNT #93 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#57 · 账户或资格变化待处理ACCOUNT #93 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#56 · 账户或资格变化待处理ACCOUNT #92 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#55 · 账户或资格变化待处理ACCOUNT #91 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#54 · 账户或资格变化待处理ACCOUNT #91 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#53 · 账户或资格变化待处理ACCOUNT #91 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#52 · FIXTURE_94F19162AB094E6C8FEBEC1CC26B9795已完成FIXTURE #89 · 已领取 1 次登记：2026/11/17 09:00:00 · 最早可处理：2026/11/17 09:21:15#50 · FIXTURE_05FAE13898C8430DA2252E6A23617369已完成FIXTURE #81 · 已领取 2 次登记：2026/11/17 09:00:00 · 最早可处理：2026/11/17 09:00:00#49 · 账户或资格变化待处理ACCOUNT #77 · 已领取 0 次登记：2026/11/17 09:00:00 · 最早可处理：2026/11/17 09:00:00#47 · FIXTURE_044F0ADD857948B789550406913000B3处理中FIXTURE #73 · 已领取 1 次登记：2026/11/17 09:00:00 · 处理超时界限：2026/11/17 09:01:00#46 · FIXTURE_044F0ADD857948B789550406913000B3处理中FIXTURE #73 · 已领取 1 次登记：2026/11/17 09:00:00 · 处理超时界限：2026/11/17 09:01:00上一页第 1 页下一页"
+    Timeout: 5000ms
+
+    Call log:
+      - Expect "toContainText" locator('main') with timeout 5000ms
+      - waiting for locator('main')
+        - locator resolved to <main id="main" tabindex="-1">…</main>
+        - unexpected value "运营管理事件投递监控查看待处理事件和失败重试情况，业务结果可独立查询。"
+        13 × locator resolved to <main id="main" tabindex="-1">…</main>
+           - unexpected value "运营管理事件投递监控查看待处理事件和失败重试情况，业务结果可独立查询。处理概况50待处理2处理中0等待重试0需要人工处理7已完成最早未完成事件：2026/11/17 08:00:00已接入：VISIT_REMINDER。其他类型的事件继续等待对应服务。处理状态全部状态待处理处理中等待重试需要人工处理已完成刷新事件共 59 条；页面仅展示处理摘要。#67 · 审计追加纠错待处理ACCOUNT #108 · 已领取 0 次登记：2026/12/1 22:09:58 · 最早可处理：2026/12/1 22:09:58#66 · 账户或资格变化待处理ACCOUNT #108 · 已领取 0 次登记：2026/12/1 22:09:57 · 最早可处理：2026/12/1 22:09:57#65 · 账户或资格变化待处理ACCOUNT #105 · 已领取 0 次登记：2026/12/1 22:09:54 · 最早可处理：2026/12/1 22:09:54#64 · 账户或资格变化待处理ACCOUNT #90 · 已领取 0 次登记：2026/12/1 22:09:53 · 最早可处理：2026/12/1 22:09:53#63 · 账户或资格变化待处理ACCOUNT #105 · 已领取 0 次登记：2026/12/1 22:09:53 · 最早可处理：2026/12/1 22:09:53#62 · 账户或资格变化待处理ACCOUNT #104 · 已领取 0 次登记：2026/12/1 22:09:52 · 最早可处理：2026/12/1 22:09:52#61 · 账户或资格变化待处理ACCOUNT #104 · 已领取 0 次登记：2026/12/1 22:09:52 · 最早可处理：2026/12/1 22:09:52#60 · 账户或资格变化待处理ACCOUNT #102 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#59 · 账户或资格变化待处理ACCOUNT #102 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#58 · 账户或资格变化待处理ACCOUNT #93 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#57 · 账户或资格变化待处理ACCOUNT #93 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#56 · 账户或资格变化待处理ACCOUNT #92 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#55 · 账户或资格变化待处理ACCOUNT #91 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#54 · 账户或资格变化待处理ACCOUNT #91 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#53 · 账户或资格变化待处理ACCOUNT #91 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#52 · FIXTURE_94F19162AB094E6C8FEBEC1CC26B9795已完成FIXTURE #89 · 已领取 1 次登记：2026/11/17 09:00:00 · 最早可处理：2026/11/17 09:21:15#50 · FIXTURE_05FAE13898C8430DA2252E6A23617369已完成FIXTURE #81 · 已领取 2 次登记：2026/11/17 09:00:00 · 最早可处理：2026/11/17 09:00:00#49 · 账户或资格变化待处理ACCOUNT #77 · 已领取 0 次登记：2026/11/17 09:00:00 · 最早可处理：2026/11/17 09:00:00#47 · FIXTURE_044F0ADD857948B789550406913000B3处理中FIXTURE #73 · 已领取 1 次登记：2026/11/17 09:00:00 · 处理超时界限：2026/11/17 09:01:00#46 · FIXTURE_044F0ADD857948B789550406913000B3处理中FIXTURE #73 · 已领取 1 次登记：2026/11/17 09:00:00 · 处理超时界限：2026/11/17 09:01:00上一页第 1 页下一页"
+
+
+      40 |     await page.goto('/#/operations/events')
+      41 |     await expect(page.getByRole('heading', { name: '事件投递监控', exact: true })).toBeVisible()
+    > 42 |     await expect(page.locator('main')).toContainText('尚未接入消息处理服务')
+         |                                        ^
+      43 |     await page.getByRole('combobox', { name: '处理状态', exact: true }).selectOption('PENDING')
+      44 |     await page.getByRole('button', { name: '刷新事件' }).click()
+      45 |     await expect(page.locator('.history-item').first()).toContainText('待处理')
+        at /home/runner/work/stray-animal-rescue-system/stray-animal-rescue-system/frontend/e2e/operations.spec.ts:42:40
+
+    Error Context: test-results/operations-admin-filters-a-ae725-cts-retained-pending-events-desktop/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/operations-admin-filters-a-ae725-cts-retained-pending-events-desktop/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/operations-admin-filters-a-ae725-cts-retained-pending-events-desktop/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  2) [mobile] › e2e/operations.spec.ts:15:1 › admin filters audit, appends correction and inspects retained pending events 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: locator('main')
+    Expected substring: "尚未接入消息处理服务"
+    Received string:    "运营管理事件投递监控查看待处理事件和失败重试情况，业务结果可独立查询。处理概况57待处理2处理中0等待重试0需要人工处理7已完成最早未完成事件：2026/11/17 08:00:00已接入：VISIT_REMINDER。其他类型的事件继续等待对应服务。处理状态全部状态待处理处理中等待重试需要人工处理已完成刷新事件共 66 条；页面仅展示处理摘要。#74 · 审计追加纠错待处理ACCOUNT #114 · 已领取 0 次登记：2026/12/1 22:10:11 · 最早可处理：2026/12/1 22:10:11#73 · 账户或资格变化待处理ACCOUNT #114 · 已领取 0 次登记：2026/12/1 22:10:11 · 最早可处理：2026/12/1 22:10:11#72 · 账户或资格变化待处理ACCOUNT #111 · 已领取 0 次登记：2026/12/1 22:10:08 · 最早可处理：2026/12/1 22:10:08#71 · 账户或资格变化待处理ACCOUNT #90 · 已领取 0 次登记：2026/12/1 22:10:07 · 最早可处理：2026/12/1 22:10:07#70 · 账户或资格变化待处理ACCOUNT #111 · 已领取 0 次登记：2026/12/1 22:10:07 · 最早可处理：2026/12/1 22:10:07#69 · 账户或资格变化待处理ACCOUNT #110 · 已领取 0 次登记：2026/12/1 22:10:06 · 最早可处理：2026/12/1 22:10:06#68 · 账户或资格变化待处理ACCOUNT #110 · 已领取 0 次登记：2026/12/1 22:10:06 · 最早可处理：2026/12/1 22:10:06#67 · 审计追加纠错待处理ACCOUNT #108 · 已领取 0 次登记：2026/12/1 22:09:58 · 最早可处理：2026/12/1 22:09:58#66 · 账户或资格变化待处理ACCOUNT #108 · 已领取 0 次登记：2026/12/1 22:09:57 · 最早可处理：2026/12/1 22:09:57#65 · 账户或资格变化待处理ACCOUNT #105 · 已领取 0 次登记：2026/12/1 22:09:54 · 最早可处理：2026/12/1 22:09:54#64 · 账户或资格变化待处理ACCOUNT #90 · 已领取 0 次登记：2026/12/1 22:09:53 · 最早可处理：2026/12/1 22:09:53#63 · 账户或资格变化待处理ACCOUNT #105 · 已领取 0 次登记：2026/12/1 22:09:53 · 最早可处理：2026/12/1 22:09:53#62 · 账户或资格变化待处理ACCOUNT #104 · 已领取 0 次登记：2026/12/1 22:09:52 · 最早可处理：2026/12/1 22:09:52#61 · 账户或资格变化待处理ACCOUNT #104 · 已领取 0 次登记：2026/12/1 22:09:52 · 最早可处理：2026/12/1 22:09:52#60 · 账户或资格变化待处理ACCOUNT #102 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#59 · 账户或资格变化待处理ACCOUNT #102 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#58 · 账户或资格变化待处理ACCOUNT #93 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#57 · 账户或资格变化待处理ACCOUNT #93 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#56 · 账户或资格变化待处理ACCOUNT #92 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#55 · 账户或资格变化待处理ACCOUNT #91 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00上一页第 1 页下一页"
+    Timeout: 5000ms
+
+    Call log:
+      - Expect "toContainText" locator('main') with timeout 5000ms
+      - waiting for locator('main')
+        - locator resolved to <main id="main" tabindex="-1">…</main>
+        - unexpected value "运营管理事件投递监控查看待处理事件和失败重试情况，业务结果可独立查询。"
+        13 × locator resolved to <main id="main" tabindex="-1">…</main>
+           - unexpected value "运营管理事件投递监控查看待处理事件和失败重试情况，业务结果可独立查询。处理概况57待处理2处理中0等待重试0需要人工处理7已完成最早未完成事件：2026/11/17 08:00:00已接入：VISIT_REMINDER。其他类型的事件继续等待对应服务。处理状态全部状态待处理处理中等待重试需要人工处理已完成刷新事件共 66 条；页面仅展示处理摘要。#74 · 审计追加纠错待处理ACCOUNT #114 · 已领取 0 次登记：2026/12/1 22:10:11 · 最早可处理：2026/12/1 22:10:11#73 · 账户或资格变化待处理ACCOUNT #114 · 已领取 0 次登记：2026/12/1 22:10:11 · 最早可处理：2026/12/1 22:10:11#72 · 账户或资格变化待处理ACCOUNT #111 · 已领取 0 次登记：2026/12/1 22:10:08 · 最早可处理：2026/12/1 22:10:08#71 · 账户或资格变化待处理ACCOUNT #90 · 已领取 0 次登记：2026/12/1 22:10:07 · 最早可处理：2026/12/1 22:10:07#70 · 账户或资格变化待处理ACCOUNT #111 · 已领取 0 次登记：2026/12/1 22:10:07 · 最早可处理：2026/12/1 22:10:07#69 · 账户或资格变化待处理ACCOUNT #110 · 已领取 0 次登记：2026/12/1 22:10:06 · 最早可处理：2026/12/1 22:10:06#68 · 账户或资格变化待处理ACCOUNT #110 · 已领取 0 次登记：2026/12/1 22:10:06 · 最早可处理：2026/12/1 22:10:06#67 · 审计追加纠错待处理ACCOUNT #108 · 已领取 0 次登记：2026/12/1 22:09:58 · 最早可处理：2026/12/1 22:09:58#66 · 账户或资格变化待处理ACCOUNT #108 · 已领取 0 次登记：2026/12/1 22:09:57 · 最早可处理：2026/12/1 22:09:57#65 · 账户或资格变化待处理ACCOUNT #105 · 已领取 0 次登记：2026/12/1 22:09:54 · 最早可处理：2026/12/1 22:09:54#64 · 账户或资格变化待处理ACCOUNT #90 · 已领取 0 次登记：2026/12/1 22:09:53 · 最早可处理：2026/12/1 22:09:53#63 · 账户或资格变化待处理ACCOUNT #105 · 已领取 0 次登记：2026/12/1 22:09:53 · 最早可处理：2026/12/1 22:09:53#62 · 账户或资格变化待处理ACCOUNT #104 · 已领取 0 次登记：2026/12/1 22:09:52 · 最早可处理：2026/12/1 22:09:52#61 · 账户或资格变化待处理ACCOUNT #104 · 已领取 0 次登记：2026/12/1 22:09:52 · 最早可处理：2026/12/1 22:09:52#60 · 账户或资格变化待处理ACCOUNT #102 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#59 · 账户或资格变化待处理ACCOUNT #102 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#58 · 账户或资格变化待处理ACCOUNT #93 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#57 · 账户或资格变化待处理ACCOUNT #93 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#56 · 账户或资格变化待处理ACCOUNT #92 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00#55 · 账户或资格变化待处理ACCOUNT #91 · 已领取 0 次登记：2026/11/17 08:00:00 · 最早可处理：2026/11/17 08:00:00上一页第 1 页下一页"
+
+
+      40 |     await page.goto('/#/operations/events')
+      41 |     await expect(page.getByRole('heading', { name: '事件投递监控', exact: true })).toBeVisible()
+    > 42 |     await expect(page.locator('main')).toContainText('尚未接入消息处理服务')
+         |                                        ^
+      43 |     await page.getByRole('combobox', { name: '处理状态', exact: true }).selectOption('PENDING')
+      44 |     await page.getByRole('button', { name: '刷新事件' }).click()
+      45 |     await expect(page.locator('.history-item').first()).toContainText('待处理')
+        at /home/runner/work/stray-animal-rescue-system/stray-animal-rescue-system/frontend/e2e/operations.spec.ts:42:40
+
+    Error Context: test-results/operations-admin-filters-a-ae725-cts-retained-pending-events-mobile/error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results/operations-admin-filters-a-ae725-cts-retained-pending-events-mobile/trace.zip
+    Usage:
+
+        npx playwright show-trace test-results/operations-admin-filters-a-ae725-cts-retained-pending-events-mobile/trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  2 failed
+    [desktop] › e2e/operations.spec.ts:15:1 › admin filters audit, appends correction and inspects retained pending events 
+    [mobile] › e2e/operations.spec.ts:15:1 › admin filters audit, appends correction and inspects retained pending events 
+  16 passed (28.8s)
+Error: Process completed with exit code 1.
