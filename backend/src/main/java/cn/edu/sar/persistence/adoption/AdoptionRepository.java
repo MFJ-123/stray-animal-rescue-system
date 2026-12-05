@@ -106,6 +106,16 @@ public class AdoptionRepository {
     }
 
     // ---------- 交接 ----------
+    public ReservationRow activeReservation(long animalId) {
+        return jdbc.query("SELECT * FROM adoption_reservation WHERE animal_id=? AND active_key='ACTIVE'", RES, animalId)
+            .stream().findFirst().orElse(null);
+    }
+
+    public List<ReservationRow> dueReservationsNoLock(Instant now, int limit) {
+        return jdbc.query("SELECT * FROM adoption_reservation WHERE active_key='ACTIVE' AND expires_at<=? ORDER BY expires_at LIMIT ?",
+            RES, at(now), limit);
+    }
+
     public long insertHandover(long reservationId, long applicationId, long animalId, long applicantId, Instant now) {
         jdbc.update("INSERT INTO adoption_handover(reservation_id,application_id,animal_id,applicant_id,created_at) VALUES(?,?,?,?,?)",
             reservationId, applicationId, animalId, applicantId, at(now));

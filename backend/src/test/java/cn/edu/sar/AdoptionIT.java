@@ -3,7 +3,8 @@ package cn.edu.sar;
 import cn.edu.sar.common.api.BusinessException;
 import cn.edu.sar.domain.access.AccessModels.User;
 import cn.edu.sar.domain.access.AccessService;
-import cn.edu.sar.domain.adoption.AdoptionIntegration;
+import cn.edu.sar.domain.adoption.AnimalCarePort;
+import cn.edu.sar.domain.adoption.FollowUpPort;
 import cn.edu.sar.domain.adoption.AdoptionModels.ApplicationView;
 import cn.edu.sar.domain.adoption.AdoptionService;
 import cn.edu.sar.persistence.access.AccessRepository;
@@ -233,7 +234,7 @@ class AdoptionIT {
     }
 
     /** 测试替身：真实实现由 C/E 合入后提供，这里模拟校验结果与调用次数。 */
-    static class StubIntegration implements AdoptionIntegration {
+    static class StubIntegration implements AnimalCarePort, FollowUpPort {
         final AtomicInteger adoptableChecks = new AtomicInteger();
         final AtomicInteger eligibleChecks = new AtomicInteger();
         final AtomicInteger careTransfers = new AtomicInteger();
@@ -257,6 +258,13 @@ class AdoptionIT {
                 org.springframework.http.HttpStatus.CONFLICT, "APPLICANT_RESTRICTED", "申请人领养资格受限");
         }
         public long currentConditionVersion(long animalId) { return conditionVersion.get(); }
+        public void checkHandover(long animalId, long expectedConditionVersion) {
+            adoptableChecks.incrementAndGet();
+            if (expectedConditionVersion != conditionVersion.get())
+                throw new cn.edu.sar.common.api.BusinessException(
+                    org.springframework.http.HttpStatus.CONFLICT, "CONDITION_VERSION_CONFLICT",
+                    "领养条件已更新", java.util.Map.of("currentVersion", conditionVersion.get()));
+        }
         public void createVisitsForAdoption(long adoptionId, long animalId, long applicantId, Instant handoverAt) {
             visitCreates.incrementAndGet();
             if (failVisits) throw new IllegalStateException("回访计划创建失败");

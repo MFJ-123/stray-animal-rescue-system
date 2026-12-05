@@ -29,24 +29,27 @@ public class AdoptionService {
     private final AuditWriter audits;
     private final OutboxService events;
     private final Clock clock;
-    private final AdoptionIntegration integration;
+    private final AnimalCarePort animalCare;
+    private final FollowUpPort followUp;
 
     public AdoptionService(AdoptionRepository repo, AuditWriter audits, OutboxService events, Clock clock,
-                           org.springframework.beans.factory.ObjectProvider<AdoptionIntegration> integration) {
+                           org.springframework.beans.factory.ObjectProvider<AnimalCarePort> animalCare,
+                           org.springframework.beans.factory.ObjectProvider<FollowUpPort> followUp) {
         this.repo = repo;
         this.audits = audits;
         this.events = events;
         this.clock = clock;
-        this.integration = integration.getIfAvailable(() -> AdoptionIntegration.UNAVAILABLE);
+        this.animalCare = animalCare.getIfAvailable(() -> AnimalCarePort.UNAVAILABLE);
+        this.followUp = followUp.getIfAvailable(() -> FollowUpPort.UNAVAILABLE);
     }
 
     // ---------------------------------------------------------------- 申请
     @Transactional
     public ApplicationView submit(long actor, long animalId, String material, String requestId) {
         requireAnimal(animalId);
-        integration.requireAdoptable(animalId);
+        animalCare.requireAdoptable(animalId);
         // 受限用户在任何入口都不能推进：提交阶段就拒绝。
-        integration.requireEligible(actor);
+        followUp.requireEligible(actor);
         String text = material(material);
         Instant now = clock.instant();
         long id = repo.insertApplication(animalId, actor, text, now);
@@ -123,9 +126,9 @@ public class AdoptionService {
                     Map.of("applicationId", Long.toString(applicationId), "decision", "REJECTED"));
             }
             case "APPROVE" -> {
-                integration.requireAdoptable(row.animalId());
+                animalCare.requireAdoptable(row.animalId());
                 // 资格在提交后被暂停时，审核通过这一入口也必须拦住。
-                integration.requireEligible(row.applicantId());
+                followUp.requireEligible(row.applicantId());
                 try {
                     long reservationId = repo.insertReservation(applicationId, row.animalId(), now, now.plus(RESERVATION_TTL));
                     repo.insertHandover(reservationId, applicationId, row.animalId(), row.applicantId(), now);
@@ -152,7 +155,7 @@ public class AdoptionService {
         if (!Set.of("RESERVED", "SUBMITTED", "UNDER_REVIEW").contains(row.state()))
             throw new BusinessException(HttpStatus.CONFLICT, "INVALID_STATE", "当前状态不能确认领养条件");
         // 以 C 当前发布的版本为准；申请里保存的旧版本不允许继续使用。
-        long current = integration.currentConditionVersion(row.animalId());
+        long current = animalCare.currentConditionVersion(row.animalId());
         if (conditionVersion != current)
             throw new BusinessException(HttpStatus.CONFLICT, "CONDITION_VERSION_CONFLICT",
                 "领养条件已更新，请阅读当前版本后重新确认", Map.of("currentVersion", current));
@@ -167,28 +170,32 @@ public class AdoptionService {
     @Transactional
     public HandoverView confirmHandover(long actor, long handoverId, long expectedVersion, String requestId) {
         Instant now = clock.instant();
-        expireDue(now, 200);
-        HandoverRow handover = repo.handover(handoverId, true);
+        HandoverRow handover = repo.handover(handoverId, false);
         if (handover == null) throw new BusinessException(HttpStatus.NOT_FOUND, "NOT_FOUND", "交接记录不存在");
         boolean applicant = actor == handover.applicantId();
         boolean staff = isAdoptionAdmin(actor);
         if (!applicant && !staff) throw new BusinessException(HttpStatus.FORBIDDEN, "FORBIDDEN", "只有申请人或领养管理员可以确认交接");
-        // 申请人没有并发冲突面：重复确认用 COALESCE 保留首次时间；管理员确认才校验版本。
-        if (staff) Versions.require(expectedVersion, handover.version());
-        if (!"PENDING".equals(handover.state()))
-            throw new BusinessException(HttpStatus.CONFLICT, "INVALID_STATE", "该交接已完成或已取消");
+
+        ApplicationRow preview = repo.application(handover.applicationId(), false);
+        if (preview == null) throw new BusinessException(HttpStatus.NOT_FOUND, "NOT_FOUND", "申请不存在");
+
+        // 统一加锁顺序「动物 → 申请 → 预留 → 交接」：
+        // 先让 C 锁定动物行并核对条件版本，避免与 C 的暂停/死亡路径（动物 → 申请）反向加锁而死锁。
+        animalCare.checkHandover(preview.animalId(), preview.conditionVersion());
+
+        // 到期释放按 申请 → 预留 顺序加锁
+        expireDue(now, 200);
+
         ApplicationRow application = locked(handover.applicationId());
         ReservationRow reservation = repo.reservationByApplication(application.id(), true);
         if (reservation == null || !reservation.active())
             throw new BusinessException(HttpStatus.CONFLICT, "RESERVATION_EXPIRED", "预留已到期或被释放，请重新申请");
-
-        // C 可能在申请人确认之后更新条件版本；交接前必须核对当前有效版本，
-        // 否则“确认旧版本、条件已变”的申请会被错误接受。
-        long currentCondition = integration.currentConditionVersion(application.animalId());
-        if (currentCondition != application.conditionVersion())
-            throw new BusinessException(HttpStatus.CONFLICT, "CONDITION_VERSION_CONFLICT",
-                "领养条件已更新，需申请人确认最新版本后再交接",
-                Map.of("currentVersion", currentCondition, "acknowledgedVersion", application.conditionVersion()));
+        HandoverRow lockedHandover = repo.handover(handoverId, true);
+        if (lockedHandover == null) throw new BusinessException(HttpStatus.NOT_FOUND, "NOT_FOUND", "交接记录不存在");
+        // 申请人没有并发冲突面：重复确认用 COALESCE 保留首次时间；管理员确认才校验版本。
+        if (staff) Versions.require(expectedVersion, lockedHandover.version());
+        if (!"PENDING".equals(lockedHandover.state()))
+            throw new BusinessException(HttpStatus.CONFLICT, "INVALID_STATE", "该交接已完成或已取消");
 
         if (applicant && !repo.acknowledged(application.id(), application.conditionVersion()))
             throw new BusinessException(HttpStatus.CONFLICT, "CONDITION_NOT_ACKNOWLEDGED", "请先确认当前版本的领养条件与承诺");
@@ -208,12 +215,12 @@ public class AdoptionService {
         if (repo.hasActiveAdoption(application.animalId()))
             throw new BusinessException(HttpStatus.CONFLICT, "ADOPTION_CONFLICT", "该动物已有生效中的领养记录");
 
-        integration.requireAdoptable(application.animalId());
-        integration.requireEligible(application.applicantId());
+        animalCare.requireAdoptable(application.animalId());
+        followUp.requireEligible(application.applicantId());
         long adoptionId = repo.insertAdoption(application.animalId(), application.applicantId(), handoverId, now);
         // 责任转移与回访建档必须和领养写入在同一事务内，任一步失败整体回滚。
-        integration.finishCareForAdoption(actor, application.animalId(), application.applicantId(), adoptionId);
-        integration.createVisitsForAdoption(adoptionId, application.animalId(), application.applicantId(), now);
+        animalCare.finishCareForAdoption(actor, application.animalId(), application.applicantId(), adoptionId);
+        followUp.createVisitsForAdoption(adoptionId, application.animalId(), application.applicantId(), now);
         repo.finishHandover(handoverId);
         repo.releaseReservation(reservation.id(), "HANDED_OVER", now);
         repo.updateApplication(application.id(), "COMPLETED", null, application.decisionNote(), null,
@@ -242,10 +249,13 @@ public class AdoptionService {
     @Transactional
     public int expireDue(Instant now, int limit) {
         int released = 0;
-        for (ReservationRow reservation : repo.dueReservations(now, limit)) {
+        // 先锁申请、再锁预留，和交接路径保持同一加锁顺序，避免与定时任务互相死锁。
+        for (ReservationRow candidate : repo.dueReservationsNoLock(now, limit)) {
+            ApplicationRow application = repo.application(candidate.applicationId(), true);
+            ReservationRow reservation = repo.reservationByApplication(candidate.applicationId(), true);
+            if (reservation == null || !reservation.active() || reservation.expiresAt().isAfter(now)) continue;
             repo.releaseReservation(reservation.id(), "EXPIRED", now);
             repo.cancelHandover(reservation.id());
-            ApplicationRow application = repo.application(reservation.applicationId(), true);
             if (application != null && "RESERVED".equals(application.state())) {
                 repo.updateApplication(application.id(), "TERMINATED", null, "EXPIRED", null,
                     application.conditionVersion(), application.version(), now);
