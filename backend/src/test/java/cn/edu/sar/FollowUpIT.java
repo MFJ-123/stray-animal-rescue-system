@@ -188,6 +188,54 @@ class FollowUpIT {
             });
     }
 
+    /** D 侧在提交、审核、交接三处调用的资格校验：受限即拒（409 APPLICANT_LIMITED），复核期间仍受限，解除后放行。 */
+    @Test void creditLimitIsVisibleToAdoptionModule() {
+        assertThat(credit.isLimited(adopter)).isFalse();
+        credit.requireEligible(adopter);
+        var limited = credit.decide(adoptAdmin, adopter, 4200L, adoptionId, "MANUAL", fact(), "交接后连续两次无法联系",
+            "LIMITED", 0, suffix());
+        assertThat(credit.isLimited(adopter)).isTrue();
+        assertThatThrownBy(() -> credit.requireEligible(adopter))
+            .isInstanceOfSatisfying(BusinessException.class, e -> {
+                assertThat(e.status().value()).isEqualTo(409);
+                assertThat(e.code()).isEqualTo("APPLICANT_LIMITED");
+            });
+        var review = credit.reviewDecision(adopter, limited.id(), null, "已说明期间情况，申请复核", 0, suffix());
+        assertThat(credit.isLimited(adopter)).as("复核还没有结论，仍算受限").isTrue();
+        credit.reviewDecision(adoptAdmin, review.id(), "CLEARED", "复核属实，解除限制", 0, suffix());
+        assertThat(credit.isLimited(adopter)).isFalse();
+        credit.requireEligible(adopter);
+    }
+
+    /** D 的交接事务：createVisits 加入外层事务；后续步骤抛异常时三条计划一起回滚，重跑才重新生成。 */
+    @Test void visitCreationJoinsCallerTransactionAndRollsBackWithIt() {
+        long pending = 800000L + new Random().nextInt(99999);
+        assertThatThrownBy(() -> tx.execute(status -> {
+            assertThat(visits.createVisits(pending, clock.instant(), null).created()).isEqualTo(3);
+            assertThat(repo.visitBySequence(pending, 1, false)).isNotNull();
+            throw new IllegalStateException("交接的后续步骤失败");
+        })).isInstanceOf(IllegalStateException.class);
+        for (int sequence = 1; sequence <= 3; sequence++) {
+            assertThat(repo.visitBySequence(pending, sequence, false)).as("第 %s 条已随外层事务回滚", sequence).isNull();
+        }
+        assertThat(visits.createVisits(pending, clock.instant(), null).created()).isEqualTo(3);
+        assertThat(visits.createVisits(pending, clock.instant(), null).created()).as("同一领养重放不再新增").isZero();
+    }
+
+    /** D 建计划时 reviewerId 为空（由领养管理员执行）：到点提醒改发当前领养人，不再无人接收。 */
+    @Test void reminderFallsBackToAdopterWhenNoReviewerAssigned() {
+        long handover = 850000L + new Random().nextInt(99999);
+        long owner = account(null);
+        adoptions.adopt(handover, 4300L, owner, clock.instant());
+        long visitId = visits.createVisits(handover, clock.instant(), null).visitIds().get(0);
+        clock.now.set(clock.instant().plus(8, java.time.temporal.ChronoUnit.DAYS));
+        visits.remindVisits(clock.instant());
+        job.run();
+        job.run();
+        var inbox = messages.inbox(owner, Boolean.FALSE, 1, 50);
+        assertThat(inbox.items()).anySatisfy(item -> assertThat(item.eventKey()).startsWith("VISIT:" + visitId + ":"));
+    }
+
     /** 需求 0031「本人可撤销」：他人不能撤销，已接回的不能再撤销，撤销后记录保留。 */
     @Test void returnRequestCanBeWithdrawnByAdopterOnly() {
         var request = returns.request(adopter, adoptionId, "家中老人过敏，无法继续照护", suffix());

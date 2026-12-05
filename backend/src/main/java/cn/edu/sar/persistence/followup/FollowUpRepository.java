@@ -218,6 +218,17 @@ public class FollowUpRepository {
     public long countLimited(long userId) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM decision WHERE user_id=? AND state='LIMITED' AND parent_id IS NULL", Long.class, userId);
     }
+    /**
+     * 是否存在仍在生效的限制：同一来源事实（event_id）的决定是一条链，根 LIMITED 之后若出现更晚的
+     * LIMITED（复核维持）或 CLEARED（复核解除），这条根决定就不再代表当前状态。
+     * 仍在复核中（链上只有 REVIEW）时限制不解除，因此复核期间仍然受限。
+     */
+    public boolean hasUnresolvedLimit(long userId) {
+        Long count = jdbc.queryForObject("SELECT COUNT(*) FROM decision d WHERE d.user_id=? AND d.state='LIMITED'"
+            + " AND NOT EXISTS(SELECT 1 FROM decision later WHERE later.event_id=d.event_id AND later.id>d.id"
+            + " AND later.state IN ('LIMITED','CLEARED'))", Long.class, userId);
+        return count != null && count > 0;
+    }
 
     public long countVisitsByState(String state, Instant from, Instant to) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM visit WHERE state=? AND due_at>=? AND due_at<?", Long.class, state, at(from), at(to));

@@ -91,6 +91,24 @@ public class CreditService {
             "decisionId", Long.toString(id), "eventId", Long.toString(parent.eventId()), "userId", Long.toString(parent.userId()), "decision", target));
         return decorated(repo.decision(id, false));
     }
+    /**
+     * 账户是否处在未解除的信用限制中（SAR-SYS-0035 维护的限制口径）。
+     * 供领养模块在提交申请、审核通过、交接确认三处查询；只读，可在调用方事务内安全使用。
+     */
+    public boolean isLimited(long userId) {
+        return repo.hasUnresolvedLimit(userId);
+    }
+
+    /**
+     * 领养前置校验：受限账户直接拒绝，错误码 APPLICANT_LIMITED（409），与“越权”区分开。
+     * 不抛异常的重载见 {@link #isLimited(long)}，供需要自行组装提示的调用方使用。
+     */
+    public void requireEligible(long userId) {
+        if (isLimited(userId)) {
+            throw new BusinessException(HttpStatus.CONFLICT, "APPLICANT_LIMITED", "该账户存在未解除的信用限制，暂不能办理领养");
+        }
+    }
+
     /** 复核申请的办理身份：本人或被授权的领养管理员。 */
     public void assertCanReview(long actor, long decisionId) {
         CreditDecision parent = repo.decision(decisionId, false);

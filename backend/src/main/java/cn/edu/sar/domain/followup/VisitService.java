@@ -49,12 +49,18 @@ public class VisitService {
     public int remindVisits(Instant now) {
         int queued = 0;
         for (Visit visit : repo.dueVisits(now)) {
-            if (visit.reviewerId() == null) continue;
+            Long recipient = visit.reviewerId();
+            if (recipient == null) {
+                // 交接时未指定回访人（由领养管理员执行）：提醒改发当前领养人，否则这条提醒没人收。
+                Adoption adoption = adoptionOrNull(visit.adoptionId());
+                if (adoption == null || !adoption.active()) continue;
+                recipient = adoption.userId();
+            }
             boolean overdue = now.isAfter(visit.dueAt().plus(Duration.ofDays(3)));
             if (overdue && !visit.overdue()) repo.updateVisit(visit.id(), visit.state(), true, visit.cancelReason());
             String key = "VISIT:" + visit.id() + (overdue ? ":OVERDUE" : ":DUE:" + day(visit.dueAt()));
             events.append(key, "VISIT_REMINDER", "VISIT", visit.id(), Map.of(
-                "visitId", Long.toString(visit.id()), "recipientId", Long.toString(visit.reviewerId()),
+                "visitId", Long.toString(visit.id()), "recipientId", Long.toString(recipient),
                 "status", overdue ? "OVERDUE" : "DUE"));
             queued++;
         }
