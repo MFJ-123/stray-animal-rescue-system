@@ -71,6 +71,10 @@ class AnimalCareServiceTest {
             now, now, null, null, null);
     }
 
+    private Publication publication(long revision) {
+        return new Publication(1, revision, "领养条件", "亲人", "按时投喂", List.of("11"), now);
+    }
+
     private CareTransfer transfer(Instant fromAt, Instant toAt, long version) {
         return transfer(fromAt, toAt, version, "PENDING");
     }
@@ -199,5 +203,61 @@ class AnimalCareServiceTest {
                 assertThat(failure.data()).isNotNull();
             });
         verify(animals, never()).archive(anyLong(), anyString(), any());
+    }
+
+    @Test
+    void requireAdoptableReadsWithoutLocking() {
+        when(animals.find(9, false)).thenReturn(animal("AVAILABLE", false, 5L));
+        when(animals.transfers(9)).thenReturn(List.of());
+        when(animals.publication(9)).thenReturn(publication(4));
+
+        service.requireAdoptable(9);
+
+        verify(animals).find(9, false);
+        verify(animals, never()).find(9, true);
+    }
+
+    @Test
+    void requireAdoptableRejectsOpenCareTransfer() {
+        when(animals.find(9, false)).thenReturn(animal("RESERVED", false, 5L));
+        when(animals.transfers(9)).thenReturn(List.of(transfer(null, null, 0)));
+
+        assertThatThrownBy(() -> service.requireAdoptable(9))
+            .isInstanceOfSatisfying(BusinessException.class,
+                failure -> assertThat(failure.code()).isEqualTo("CARE_TRANSFER_OPEN"));
+    }
+
+    @Test
+    void currentConditionVersionReturnsLatestRevisionWithoutLocking() {
+        when(animals.find(9, false)).thenReturn(animal("RESERVED", false, 5L));
+        when(animals.publication(9)).thenReturn(publication(4));
+
+        assertThat(service.currentConditionVersion(9)).isEqualTo(4);
+        verify(animals).find(9, false);
+        verify(animals, never()).find(9, true);
+    }
+
+    @Test
+    void currentConditionVersionRequiresPublishedTerms() {
+        when(animals.find(9, false)).thenReturn(animal("AVAILABLE", false, 5L));
+
+        assertThatThrownBy(() -> service.currentConditionVersion(9))
+            .isInstanceOfSatisfying(BusinessException.class,
+                failure -> assertThat(failure.code()).isEqualTo("PUBLICATION_MISSING"));
+    }
+
+    @Test
+    void adoptionHandoverLocksAnimalBeforeReadOnlyKeeperCheck() {
+        when(animals.find(9, true)).thenReturn(animal("RESERVED", false, 5L));
+        when(access.requireAccount(6L, false)).thenReturn(new Account(6, "b", "h", "小周", "", "ACTIVE", true, 1, 1));
+
+        service.finishCareForAdoption(5, 9, 6, 77);
+
+        var order = inOrder(animals, access);
+        order.verify(animals).find(9, true);
+        order.verify(access).requireAccount(6L, false);
+        verify(access, never()).requireAccount(6L, true);
+        verify(animals).updateKeeper(9, 6, now);
+        verify(animals).updateState(9, "ADOPTED", now);
     }
 }

@@ -605,6 +605,34 @@ public class AnimalCareService {
     }
 
     // ---------- 跨模块服务 ----------
+    /**
+     * D 在提交申请、审核通过、交接确认前调用。只读校验，不开启事务、不锁行。
+     * 预留在谁名下由 D 结合自己的申请记录判断，这里只判断动物本身是否可领养。
+     */
+    public void requireAdoptable(long animalId) {
+        Animal animal = found(animalId);
+        if (animal.deathConfirmed()) throw conflict("ANIMAL_DEATH_CONFIRMED", "动物已确认死亡，不能领养");
+        // 审核通过、交接确认时动物已是 RESERVED；预留在谁名下由 D 结合申请记录判断。
+        if (!Set.of("AVAILABLE", "RESERVED").contains(animal.state()))
+            throw conflict("ANIMAL_NOT_ADOPTABLE", "动物当前不在可领养状态");
+        boolean pendingTransfer = animals.transfers(animalId).stream()
+            .anyMatch(item -> item.state().equals("PENDING"));
+        if (pendingTransfer) throw conflict("CARE_TRANSFER_OPEN", "存在未完成的照护交接");
+        if (animals.publication(animalId) == null)
+            throw conflict("PUBLICATION_MISSING", "动物尚未发布领养条件");
+    }
+
+    /** D 读取当前领养条件版本。只读，不加锁；没有有效发布版本时视为不可交接。 */
+    public long currentConditionVersion(long animalId) {
+        Animal animal = found(animalId);
+        if (animal.deathConfirmed()) throw conflict("ANIMAL_DEATH_CONFIRMED", "动物已确认死亡，不能领养");
+        if (!Set.of("AVAILABLE", "RESERVED").contains(animal.state()))
+            throw conflict("ANIMAL_NOT_ADOPTABLE", "动物当前不在可领养状态");
+        Publication publication = animals.publication(animalId);
+        if (publication == null) throw conflict("PUBLICATION_MISSING", "动物尚未发布领养条件");
+        return publication.revision();
+    }
+
     public HandoverCheck checkHandover(long animalId, Long termsVersion) {
         Animal animal = locked(animalId);
         if (animal.deathConfirmed()) return new HandoverCheck(Long.toString(animalId), animal.state(), animal.version(),
@@ -652,11 +680,12 @@ public class AnimalCareService {
                 "auditId", Long.toString(audit), "reasonCode", "RESERVATION_RELEASED"));
     }
 
-    /** D 完成领养交接时调用：责任转给领养人。 */
+    /** D 完成领养交接时调用：先锁动物行，再把责任转给领养人。 */
     @Transactional
     public void finishCareForAdoption(long actor, long animalId, long adopterId, long adoptionId) {
-        requireKeeper(adopterId);
         Animal animal = locked(animalId);
+        // 这里只读校验领养人资格，避免在持有动物行锁时再去等 account 行锁。
+        requireKeeperReadOnly(adopterId);
         if (animal.deathConfirmed()) throw conflict("ANIMAL_DEATH_CONFIRMED", "动物已确认死亡");
         if (!animal.state().equals("RESERVED")) throw conflict("ANIMAL_STATE_INVALID", "只有已预留动物可以完成领养");
         Instant now = clock.instant();
@@ -723,7 +752,13 @@ public class AnimalCareService {
             throw new BusinessException(HttpStatus.FORBIDDEN, "OBJECT_FORBIDDEN", "只有交接双方可以确认");
     }
     private void requireKeeper(long userId) {
-        Account account = access.requireAccount(userId, true);
+        requireKeeper(userId, true);
+    }
+    private void requireKeeperReadOnly(long userId) {
+        requireKeeper(userId, false);
+    }
+    private void requireKeeper(long userId, boolean lock) {
+        Account account = access.requireAccount(userId, lock);
         boolean volunteer = account.active() && account.volunteerState().equals("ACTIVE");
         boolean admin = current.load(userId).roles().contains("RESCUE_ADMIN");
         if (!volunteer && !admin) throw conflict("KEEPER_INELIGIBLE", "照护人必须是有效志愿者或救助管理员");
