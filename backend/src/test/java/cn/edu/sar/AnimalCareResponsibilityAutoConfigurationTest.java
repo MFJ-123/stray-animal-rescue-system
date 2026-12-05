@@ -28,8 +28,9 @@ class AnimalCareResponsibilityAutoConfigurationTest {
     void backsOffWhenAccessFixtureAlreadyProvidesCare() {
         runner.withUserConfiguration(AccessIT.Fixtures.class).run(context -> {
             assertThat(context).doesNotHaveBean(CareResponsibilityProvider.class);
+            // 合并后 FOLLOWUP 由真实的 FollowUpResponsibility 提供，替身只剩 TASK 与 CARE。
             assertThat(context.getBeansOfType(ResponsibilityProvider.class))
-                .containsOnlyKeys("taskProvider", "careProvider", "followupProvider");
+                .containsOnlyKeys("taskProvider", "careProvider");
         });
     }
 }
