@@ -101,7 +101,7 @@ public class CreditService {
 
     /**
      * 领养前置校验：受限账户直接拒绝，错误码 APPLICANT_LIMITED（409），与“越权”区分开。
-     * 不抛异常的重载见 {@link #isLimited(long)}，供需要自行组装提示的调用方使用。
+     * 需要自行组装提示时改用 {@link #isLimited(long)}。
      */
     public void requireEligible(long userId) {
         if (isLimited(userId)) {
