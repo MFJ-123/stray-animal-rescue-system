@@ -72,12 +72,41 @@ test('admin can configure roles, review qualification and see suspension depende
   await expect(record).toContainText('已通过')
   const me = await (await applicant.request.get('/api/v1/accounts/me')).json()
   expect(me.data.volunteerState).toBe('ACTIVE')
+
+  // 造一条真实未结责任：申请人上传附件、上报线索，管理员核实后建一条由他负责的任务。
+  // 责任汇总原本靠“模块缺失”才显示不可暂停，三个模块都注册后必须换成真实责任。
+  const photo = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAKklEQVR4nGMQSemhKWIYtWDUglELRi0YtWDUglELRi0YtWDUglELhooFAJ2AED27AFLAAAAAAElFTkSuQmCC', 'base64')
+  const csrf = await (await applicant.request.get('/api/v1/csrf')).json()
+  const upload = await applicant.request.post('/api/v1/attachments', {
+    headers: { 'X-XSRF-TOKEN': csrf.data.token },
+    multipart: { file: { name: 'responsibility.png', mimeType: 'image/png', buffer: photo } },
+  })
+  expect(upload.status(), await upload.text()).toBe(200)
+  const attachmentId = (await upload.json()).data.id as string
+  const types = (await (await applicant.request.get('/api/v1/animals/types')).json()).data as { code: string; id: string }[]
+  const clue = await (await mutate(applicant.request, '/clues', {
+    typeId: types.find(type => type.code === 'CAT')!.id,
+    region: '责任核查区域',
+    detailLocation: '责任核查地点-' + unique(),
+    foundAt: new Date().toISOString(),
+    description: '为资格暂停前的责任核查准备的真实线索，核实后交给申请人负责执行。',
+    attachmentIds: [attachmentId],
+    requestKey: 'ui-clue-' + unique(),
+  })).json()
+  const clueId = clue.data.clueId as string
+  expect((await mutate(page.request, '/clues/' + clueId + '/review', {
+    expectedVersion: clue.data.version, decision: 'VERIFIED', reason: '现场情况已核实，可以进入任务执行',
+  })).ok()).toBe(true)
+  expect((await mutate(page.request, '/tasks', {
+    clueId: clueId, area: '责任核查区域', detail: '按线索就近安排申请人执行现场救助',
+    collaboratorLimit: 0, ownerId: me.data.id, requestKey: 'ui-task-' + unique(),
+  })).ok()).toBe(true)
   await page.goto('/#/access/volunteers')
   await page.getByLabel('账号或昵称').fill(account)
   await page.getByRole('button', { name: '查询', exact: true }).click()
   await page.getByRole('button', { name: '管理资格' }).first().click()
   await page.getByRole('button', { name: '查询未结责任' }).click()
-  await expect(page.locator('.responsibility-report')).toContainText('尚未接通或暂不可用')
+  await expect(page.locator('.responsibility-report')).toContainText('负责的未结救助任务')
   await expect(page.getByRole('button', { name: '核查并暂停资格' })).toBeDisabled()
   const state = await (await applicant.request.get('/api/v1/accounts/me')).json()
   expect(state.data.volunteerState).toBe('ACTIVE')
