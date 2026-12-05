@@ -399,18 +399,23 @@ class BBackendIT {
         long task = parseId(created.taskId());
         var auditActor = new Actor(owner.id(), "b-audit-rollback");
         String claimKey = unique();
+        // An enforced check causes the real audit INSERT to fail with the CI database account.
         jdbc.execute("""
-            CREATE TRIGGER b_stage4_fail_audit BEFORE INSERT ON audit_log FOR EACH ROW
-            BEGIN IF NEW.request_id='b-audit-rollback' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test failure'; END IF; END
+            ALTER TABLE audit_log ADD CONSTRAINT ck_b_test_audit_failure
+            CHECK (request_id <> 'b-audit-rollback')
             """);
         try {
-            assertThatThrownBy(() -> tasks.claim(auditActor, task, 0, claimKey)).isInstanceOf(DataAccessException.class);
+            assertThatThrownBy(() -> tasks.claim(auditActor, task, 0, claimKey))
+                .isInstanceOf(DataAccessException.class).hasMessageContaining("ck_b_test_audit_failure");
         } finally {
-            jdbc.execute("DROP TRIGGER b_stage4_fail_audit");
+            jdbc.execute("ALTER TABLE audit_log DROP CHECK ck_b_test_audit_failure");
         }
         assertThat(state(created)).isEqualTo("OPEN");
         assertThat(count("SELECT COUNT(*) FROM task_progress WHERE task_id=? AND kind='CLAIMED'", task)).isZero();
         assertThat(count("SELECT COUNT(*) FROM idempotency_receipt WHERE request_key=?", claimKey)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM audit_log WHERE request_id=?", auditActor.requestId())).isZero();
+        assertThat(count("SELECT COUNT(*) FROM outbox_event WHERE object_type='TASK' AND object_id=? AND event_type='TASK_CLAIMED'", task))
+            .isZero();
         var claimed = tasks.claim(owner, task, 0, claimKey);
         var running = workflow.startTask(owner, task, claimed.version());
         String key = "B:TASK:" + task + ":CANCELLED";
