@@ -44,7 +44,7 @@ public class AnimalRepository {
             .stream().findFirst().orElse(null);
     }
     public Animal find(long id, boolean lock) {
-        return jdbc.query(BASE + "WHERE a.id=?" + (lock ? " FOR UPDATE" : ""), animals, id).stream().findFirst().orElse(null);
+        return jdbc.query(BASE + "WHERE a.id=?" + (lock ? " FOR UPDATE OF a" : ""), animals, id).stream().findFirst().orElse(null);
     }
     public Publication publication(long animalId) {
         return jdbc.query("SELECT * FROM terms_version WHERE animal_id=? ORDER BY revision DESC LIMIT 1",
@@ -178,6 +178,10 @@ public class AnimalRepository {
     public List<CareTransfer> transfers(long animalId) {
         return jdbc.query("SELECT t.*,f.nickname AS from_name,o.nickname AS to_name FROM care_transfer t "
             + "JOIN account f ON f.id=t.from_id JOIN account o ON o.id=t.to_id WHERE t.animal_id=? ORDER BY t.id DESC", transferMapper, animalId);
+    }
+    public boolean hasLockedPendingTransfer(long animalId) {
+        return !jdbc.queryForList("SELECT id FROM care_transfer WHERE open_animal_id=? FOR UPDATE",
+            Long.class, animalId).isEmpty();
     }
     public Optional<CareTransfer> openTransfer(long animalId) {
         return jdbc.query("SELECT t.*,f.nickname AS from_name,o.nickname AS to_name FROM care_transfer t "

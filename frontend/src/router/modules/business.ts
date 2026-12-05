@@ -1,4 +1,5 @@
 import type { RouteComponent, RouteRecordRaw } from 'vue-router'
+import { rescueRoutes } from './rescue'
 
 // 各模块在此目录添加自己的路由文件。当前页面只介绍分工，不提供未实现的业务操作。
 export const businessModules = [
@@ -20,7 +21,8 @@ const moduleComponent = (path: string): RouteComponent => {
 }
 
 export const businessRoutes: RouteRecordRaw[] = [
-  ...businessModules.map(module => ({
+  ...rescueRoutes,
+  ...businessModules.filter(module => module.path !== '/clue' && module.path !== '/rescue').map(module => ({
     path: module.path,
     component: moduleComponent(module.path),
     meta: { ...module },
