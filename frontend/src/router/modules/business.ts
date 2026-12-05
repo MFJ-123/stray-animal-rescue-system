@@ -11,11 +11,21 @@ export const businessModules = [
   { path: '/operations', title: '消息与运营', owner: 'A / E', number: '07', description: '消息、举报、统计及操作追溯。' },
 ] as const
 
-export const businessRoutes: RouteRecordRaw[] = businessModules.map(module => ({
-  path: module.path,
-  component: module.path === '/access' ? () => import('../../views/access/AccountView.vue')
-    : module.path === '/adoption' ? () => import('../../views/adoption/AdoptionView.vue')
-    : module.path === '/operations' ? () => import('../../views/operations/OperationsView.vue')
-    : () => import('../../views/ModuleView.vue'),
-  meta: { ...module },
-}))
+const moduleComponent = (path: string) => {
+  if (path === '/access') return () => import('../../views/access/AccountView.vue')
+  if (path === '/adoption') return () => import('../../views/adoption/AdoptionView.vue')
+  if (path === '/operations') return () => import('../../views/operations/OperationsView.vue')
+  if (path === '/animalcare') return () => import('../../views/animalcare/AnimalListView.vue')
+  return () => import('../../views/ModuleView.vue')
+}
+
+export const businessRoutes: RouteRecordRaw[] = [
+  ...businessModules.map(module => ({
+    path: module.path,
+    component: moduleComponent(module.path),
+    meta: { ...module },
+  })),
+  { path: '/animalcare/:id', component: () => import('../../views/animalcare/AnimalDetailView.vue'), meta: { title: '动物档案详情', owner: 'C' } },
+  { path: '/animals', component: () => import('../../views/animalcare/PublicAnimalsView.vue'), meta: { title: '待领养动物' } },
+  { path: '/animals/:id', component: () => import('../../views/animalcare/PublicAnimalDetailView.vue'), meta: { title: '待领养动物详情' } },
+]
