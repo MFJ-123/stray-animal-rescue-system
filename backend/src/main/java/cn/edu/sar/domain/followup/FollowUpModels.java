@@ -9,9 +9,11 @@ public final class FollowUpModels {
     /** supplementAt 是最近一次“要求补充”的时刻，用于三日宽限；未处于待补充时为空。 */
     public record Visit(long id, long adoptionId, int sequenceNo, Instant dueAt, Long reviewerId, boolean overdue,
                         Instant supplementAt, String state, String cancelReason, long version) {}
-    public record Feedback(long id, long visitId, long authorId, String detail, String decision, String opinion,
+    /** version 是反馈自身的版本：首次提交为 1，每被要求补充后重新提交再加一（SAR-SYS-0034 返回“反馈版本”）。 */
+    public record Feedback(long id, long visitId, long authorId, String detail, int version, String decision, String opinion,
                            List<Long> attachmentIds, Long replacesId, Instant submittedAt) {}
-    public record VisitDetail(Visit visit, List<Feedback> feedbacks) {}
+    /** feedbackVersion 是最新一条反馈的版本，尚无反馈时为 0。 */
+    public record VisitDetail(Visit visit, List<Feedback> feedbacks, int feedbackVersion) {}
     /**
      * 列表行：回访加上“我与它是什么关系”，供界面决定显示提交反馈还是核验入口。
      * ADOPTER 当前领养人，REVIEWER 被指定的核验人，ADMIN 管理角色，OTHER 其他可见者。

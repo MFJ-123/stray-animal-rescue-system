@@ -108,7 +108,7 @@ public class FollowUpRepository {
     }
 
     private final RowMapper<Feedback> feedbackMapper = (r, n) -> new Feedback(r.getLong("id"), r.getLong("visit_id"),
-        r.getLong("author_id"), r.getString("detail"), r.getString("decision"), r.getString("opinion"),
+        r.getLong("author_id"), r.getString("detail"), r.getInt("version"), r.getString("decision"), r.getString("opinion"),
         attachments(r.getString("attachment_ids")), (Long) r.getObject("replaces_id", Long.class), instant(r, "submitted_at"));
 
     public List<Feedback> feedbacks(long visitId) {
@@ -117,13 +117,13 @@ public class FollowUpRepository {
     public Feedback latestFeedback(long visitId) {
         return jdbc.query("SELECT * FROM visit_feedback WHERE visit_id=? ORDER BY id DESC LIMIT 1", feedbackMapper, visitId).stream().findFirst().orElse(null);
     }
-    public long insertFeedback(long visitId, long authorId, String detail, List<Long> attachments, Long replacesId, Instant now) {
+    public long insertFeedback(long visitId, long authorId, String detail, int version, List<Long> attachments, Long replacesId, Instant now) {
         var key = new GeneratedKeyHolder();
         jdbc.update(connection -> {
-            var s = connection.prepareStatement("INSERT INTO visit_feedback(visit_id,author_id,detail,attachment_ids,replaces_id,submitted_at) VALUES(?,?,?,?,?,?)", Statement.RETURN_GENERATED_KEYS);
-            s.setLong(1, visitId); s.setLong(2, authorId); s.setString(3, detail);
-            s.setString(4, attachments.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(",")));
-            s.setObject(5, replacesId); s.setObject(6, at(now));
+            var s = connection.prepareStatement("INSERT INTO visit_feedback(visit_id,author_id,detail,version,attachment_ids,replaces_id,submitted_at) VALUES(?,?,?,?,?,?,?)", Statement.RETURN_GENERATED_KEYS);
+            s.setLong(1, visitId); s.setLong(2, authorId); s.setString(3, detail); s.setInt(4, version);
+            s.setString(5, attachments.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(",")));
+            s.setObject(6, replacesId); s.setObject(7, at(now));
             return s;
         }, key);
         return key.getKey().longValue();

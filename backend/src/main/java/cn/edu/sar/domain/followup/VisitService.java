@@ -80,7 +80,9 @@ public class VisitService {
         if (!Set.of("PLANNED", "NEEDS_SUPPLEMENT").contains(visit.state())) throw new BusinessException(HttpStatus.CONFLICT, "VISIT_STATE", "该回访当前不接受新的反馈，请刷新查看");
         Versions.require(expectedVersion, visit.version());
         Feedback previous = repo.latestFeedback(visitId);
-        long feedbackId = repo.insertFeedback(visitId, actor, detail, attachments, previous == null ? null : previous.id(), clock.instant());
+        // 反馈版本跟着“补充后重新提交”递增，旧反馈原样保留（SAR-SYS-0034 C）。
+        int feedbackVersion = previous == null ? 1 : previous.version() + 1;
+        long feedbackId = repo.insertFeedback(visitId, actor, detail, feedbackVersion, attachments, previous == null ? null : previous.id(), clock.instant());
         repo.updateVisit(visitId, "SUBMITTED", visit.overdue(), visit.cancelReason(), null);
         audits.append(new AuditWriter.Change(actor, "FOLLOWUP", "VISIT", visitId, "VISIT_FEEDBACK_SUBMITTED", visit.state(), "SUBMITTED", detail, requestId));
         events.append("VISIT:" + visitId + ":FEEDBACK:" + feedbackId, "VISIT_FEEDBACK_SUBMITTED", "VISIT", visitId, Map.of(
@@ -111,7 +113,8 @@ public class VisitService {
         Visit visit = repo.visit(visitId, false);
         if (visit == null) throw new BusinessException(HttpStatus.NOT_FOUND, "VISIT_NOT_FOUND", "回访计划不存在");
         if (!mayRead(actor, visit)) throw new BusinessException(HttpStatus.FORBIDDEN, "OBJECT_FORBIDDEN", "无权查看此回访");
-        return new VisitDetail(visit, repo.feedbacks(visitId));
+        List<Feedback> history = repo.feedbacks(visitId);
+        return new VisitDetail(visit, history, history.isEmpty() ? 0 : history.get(history.size() - 1).version());
     }
     /** “我的回访”按参与关系返回：被指定的核验人，或该领养关系的当前领养人。 */
     public Page<VisitRow> list(long actor, boolean mine, Long adoptionId, String state, int page, int size) {

@@ -70,10 +70,10 @@ onMounted(() => action(async () => { await refreshMe(); await load() }))
     <h2>回访 #{{ detail.visit.id }} · {{ visitState(detail.visit.state) }}</h2>
     <p class="field-help">领养 #{{ detail.visit.adoptionId }} · 应访日 {{ dueText(detail.visit.dueAt) }} · 回访人 #{{ detail.visit.reviewerId }} · 计划版本 {{ detail.visit.version }}</p>
     <p v-if="detail.visit.cancelReason" class="preserve-text">取消原因：{{ detail.visit.cancelReason }}</p>
-    <h3>历史反馈（{{ detail.feedbacks.length }}）</h3>
+    <h3>历史反馈（{{ detail.feedbacks.length }}）<small v-if="detail.feedbackVersion"> · 当前版本 Ver{{ detail.feedbackVersion }}</small></h3>
     <article v-for="note in detail.feedbacks" :key="note.id" class="history-item">
       <p class="preserve-text">{{ note.detail }}</p>
-      <small>#{{ note.id }} · 提交人 #{{ note.authorId }} · {{ dueText(note.submittedAt) }} · {{ note.decision ? decisionLabel(note.decision) : '待核验' }}{{ note.replacesId ? ` · 替代 #${note.replacesId}` : '' }}</small>
+      <small>#{{ note.id }} · 第 {{ note.version }} 版 · 提交人 #{{ note.authorId }} · {{ dueText(note.submittedAt) }} · {{ note.decision ? decisionLabel(note.decision) : '待核验' }}{{ note.replacesId ? ` · 替代 #${note.replacesId}` : '' }}</small>
       <p v-if="note.opinion" class="preserve-text">核验意见：{{ note.opinion }}</p>
     </article>
     <p v-if="!detail.feedbacks.length" class="field-help">还没有提交过反馈。</p>

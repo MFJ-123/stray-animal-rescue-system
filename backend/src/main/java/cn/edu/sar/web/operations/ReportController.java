@@ -46,10 +46,22 @@ public class ReportController {
     public Object detail(@PathVariable @Positive long id, HttpServletRequest request) {
         long actor = actor(request);
         objects.require(actor, "REPORT", Long.toString(id), "READ");
+        var report = reports.find(id);
+        if (report == null) throw new cn.edu.sar.common.api.BusinessException(
+            org.springframework.http.HttpStatus.NOT_FOUND, "REPORT_NOT_FOUND", "举报不存在");
+        // 处置要看得到举报对象、类别与理由，否则管理员无法判断；举报人编号与处置人编号按脱敏投影给出。
         return ApiResponse.success(objects.project(actor, "REPORT", Long.toString(id), java.util.Map.ofEntries(
-            java.util.Map.entry("id", id),
-            java.util.Map.entry("state", reports.find(id).state()),
-            java.util.Map.entry("resolution", reports.find(id).resolution() == null ? "" : reports.find(id).resolution()))), request);
+            java.util.Map.entry("id", report.id()),
+            java.util.Map.entry("objectType", report.objectType()),
+            java.util.Map.entry("objectId", report.objectId()),
+            java.util.Map.entry("kind", report.kind()),
+            java.util.Map.entry("detail", report.detail()),
+            java.util.Map.entry("state", report.state()),
+            java.util.Map.entry("resolution", report.resolution() == null ? "" : report.resolution()),
+            java.util.Map.entry("reason", report.reason() == null ? "" : report.reason()),
+            java.util.Map.entry("version", report.version()),
+            java.util.Map.entry("createdAt", report.createdAt().toString()),
+            java.util.Map.entry("resolvedAt", report.resolvedAt() == null ? "" : report.resolvedAt().toString()))), request);
     }
     @PostMapping("/{id}/resolve")
     public Object resolve(@PathVariable @Positive long id, @RequestBody @Valid Resolve input, HttpServletRequest request) {

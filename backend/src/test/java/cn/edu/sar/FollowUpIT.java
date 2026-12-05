@@ -4,6 +4,7 @@ import cn.edu.sar.common.api.BusinessException;
 import cn.edu.sar.domain.access.*;
 import cn.edu.sar.domain.followup.*;
 import cn.edu.sar.domain.followup.AdoptionFacts.Adoption;
+import cn.edu.sar.domain.followup.FollowUpModels.Feedback;
 import cn.edu.sar.domain.followup.FollowUpModels.Visit;
 import cn.edu.sar.domain.operations.*;
 import cn.edu.sar.jobs.OutboxJob;
@@ -354,6 +355,21 @@ class FollowUpIT {
     List<MessageService.Notice> supplementReminders(long visitId) {
         return messages.inbox(reviewer, Boolean.FALSE, 1, 50).items().stream()
             .filter(item -> item.eventKey().startsWith("VISIT:" + visitId + ":SUPPLEMENT:")).toList();
+    }
+
+    /** 0034 返回“反馈版本：Ver”：首次为 1，被要求补充后重新提交为 2，旧反馈仍然保留。 */
+    @Test void feedbackVersionIncrementsAfterSupplement() {
+        long visitId = visits.createVisits(adoptionId, clock.instant(), reviewer).visitIds().get(0);
+        long planned = visits.detail(adopter, visitId).visit().version();
+        var first = visits.feedback(adopter, visitId, "第一次反馈：猫咪已接种疫苗，精神状态正常。", List.of(1L), planned, suffix());
+        assertThat(first.feedbackVersion()).as("首次提交的反馈版本").isEqualTo(1);
+        assertThat(first.feedbacks()).extracting(Feedback::version).containsExactly(1);
+        visits.review(reviewer, visitId, "NEEDS_SUPPLEMENT", "缺少居住环境照片，请补充。", first.visit().version(), suffix());
+        long supplementing = visits.detail(adopter, visitId).visit().version();
+        var second = visits.feedback(adopter, visitId, "第二次反馈：补上居住环境照片，猫咪夜间在阳台休息。", List.of(1L, 2L), supplementing, suffix());
+        assertThat(second.feedbackVersion()).as("补充后重新提交的反馈版本").isEqualTo(2);
+        assertThat(second.feedbacks()).extracting(Feedback::version).containsExactly(1, 2);
+        assertThat(second.feedbacks().get(1).replacesId()).as("补充保留旧反馈并以替代关系串起来").isEqualTo(second.feedbacks().get(0).id());
     }
 
     /** 举报列表分页总数：非管理员只统计本人举报，不能拿全站条数凑分页。 */
