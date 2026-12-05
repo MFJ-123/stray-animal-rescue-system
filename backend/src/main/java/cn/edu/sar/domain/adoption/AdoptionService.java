@@ -102,6 +102,9 @@ public class AdoptionService {
         expireDue(clock.instant(), 50);
         ApplicationRow row = locked(applicationId);
         Versions.require(expectedVersion, row.version());
+        // 本人回避：管理员即使是审核角色，也不能处理自己提交的申请。
+        if (row.applicantId() == admin)
+            throw new BusinessException(HttpStatus.FORBIDDEN, "SELF_REVIEW_FORBIDDEN", "不能审核本人提交的领养申请");
         if (!Set.of("SUBMITTED", "UNDER_REVIEW").contains(row.state()))
             throw new BusinessException(HttpStatus.CONFLICT, "INVALID_STATE", "当前状态不能审核");
         Instant now = clock.instant();

@@ -130,6 +130,21 @@ class AdoptionIT {
         assertThat(count("SELECT COUNT(*) FROM adoption WHERE animal_id=?", animal)).isZero();
         assertThat(count("SELECT COUNT(*) FROM adoption_application WHERE id=? AND state='RESERVED'", num(reserved.id()))).isEqualTo(1);
     }
+    @Test void reviewerCannotReviewOwnApplication() {
+        long animal = animal();
+        // 管理员自己提交申请，本人审核必须被拒，且不能生成预留
+        var own = adoptions.submit(admin, animal, "管理员本人提交的申请，不能自己审。", "req-submit-s1");
+        assertThatThrownBy(() -> adoptions.review(admin, num(own.id()), "APPROVE", "", 1, own.version(), "req-review-s1"))
+            .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.code()).isEqualTo("SELF_REVIEW_FORBIDDEN"));
+        assertThat(count("SELECT COUNT(*) FROM adoption_reservation WHERE animal_id=? AND active_key='ACTIVE'", animal)).isZero();
+
+        // 换一个管理员审核可以正常通过
+        var other = user();
+        accounts.jdbc().update("INSERT IGNORE INTO role_grant(user_id,role) VALUES(?,?)", id(other), "ADOPTION_ADMIN");
+        var approved = adoptions.review(id(other), num(own.id()), "APPROVE", "", 1, own.version(), "req-review-s2");
+        assertThat(approved.state()).isEqualTo("RESERVED");
+    }
+
     @Test void bothConfirmationsCreateOneAdoptionAndTerminateOtherApplications() {
         long animal = animal();
         stub.conditionVersion.set(3);
