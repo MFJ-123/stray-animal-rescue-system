@@ -11,6 +11,11 @@ public final class FollowUpModels {
     public record Feedback(long id, long visitId, long authorId, String detail, String decision, String opinion,
                            List<Long> attachmentIds, Long replacesId, Instant submittedAt) {}
     public record VisitDetail(Visit visit, List<Feedback> feedbacks) {}
+    /**
+     * 列表行：回访加上“我与它是什么关系”，供界面决定显示提交反馈还是核验入口。
+     * ADOPTER 当前领养人，REVIEWER 被指定的核验人，ADMIN 管理角色，OTHER 其他可见者。
+     */
+    public record VisitRow(Visit visit, String relation) {}
     /** 回访计划可由交接流程或补建入口触发，重放只返回既有编号。 */
     public record VisitPlan(List<Long> visitIds, int created) {}
     public record ReturnCase(long id, long adoptionId, String reason, String state, Long receiverId,

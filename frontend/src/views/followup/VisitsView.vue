@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { errorText, hasRole, refreshMe } from '../../api/access'
+import { currentUser, errorText, hasRole, refreshMe } from '../../api/access'
 import {
-  decisionLabel, dueText, feedbackCommand, loadFollowUpSummary, loadVisit, loadVisits, reviewCommand,
-  visitState, type FollowUpSummary, type Visit, type VisitDetail,
+  decisionLabel, dueText, feedbackCommand, loadFollowUpSummary, loadVisit, loadVisits, relationLabel, reviewCommand,
+  visitState, type FollowUpSummary, type VisitDetail, type VisitRow,
 } from '../../api/followup'
 
-const mine = ref(true), state = ref(''), page = ref(1), total = ref(0), items = ref<Visit[]>([]), summary = ref<FollowUpSummary | null>(null)
+const mine = ref(true), state = ref(''), page = ref(1), total = ref(0), rows = ref<VisitRow[]>([]), summary = ref<FollowUpSummary | null>(null)
 const detail = ref<VisitDetail | null>(null), busy = ref(false), error = ref(''), notice = ref('')
 const form = ref({ detail: '', attachmentIds: '', decision: 'COMPLETED' as 'COMPLETED' | 'NEEDS_SUPPLEMENT', opinion: '' })
 let pending: ReturnType<typeof feedbackCommand> | ReturnType<typeof reviewCommand> | null = null
@@ -18,7 +18,7 @@ async function action(work: () => Promise<void>) {
 }
 async function load() {
   const data = await loadVisits(mine.value, state.value, page.value)
-  items.value = data.items; total.value = data.total; summary.value = await loadFollowUpSummary()
+  rows.value = data.items; total.value = data.total; summary.value = await loadFollowUpSummary()
 }
 const search = () => action(async () => { page.value = 1; detail.value = null; await load() })
 const open = (id: string) => action(async () => { detail.value = await loadVisit(id); form.value = { detail: '', attachmentIds: '', decision: 'COMPLETED', opinion: '' }; pending = null })
@@ -39,27 +39,30 @@ const submitReview = () => action(async () => {
 function ids(): number[] {
   return form.value.attachmentIds.split(/[,，\s]+/).filter(Boolean).map(value => Number(value)).filter(value => Number.isSafeInteger(value) && value > 0)
 }
+const relation = () => rows.value.find(row => row.visit.id === detail.value?.visit.id)?.relation
 const canFeedback = () => !!detail.value && ['PLANNED', 'NEEDS_SUPPLEMENT'].includes(detail.value.visit.state)
-const canReview = () => !!detail.value && detail.value.visit.state === 'SUBMITTED' && hasRole('ADOPTION_ADMIN')
+  && relation() !== 'ADMIN' && relation() !== 'OTHER'
+const canReview = () => !!detail.value && detail.value.visit.state === 'SUBMITTED'
+  && (hasRole('ADOPTION_ADMIN') || detail.value.visit.reviewerId === currentUser.value?.id)
 onMounted(() => action(async () => { await refreshMe(); await load() }))
 </script>
 <template>
-  <section class="page-heading"><div><p class="eyebrow">退养与回访</p><h1>回访计划</h1><p class="lead">交接后第 7、30、90 日各一次回访；提交反馈后由领养管理员核验。</p></div></section>
+  <section class="page-heading"><div><p class="eyebrow">退养与回访</p><h1>回访计划</h1><p class="lead">交接后第 7、30、90 日各一次回访；当前领养人提交反馈，领养管理员或被指定的志愿者核验。</p></div></section>
   <p v-if="error" class="error-message" role="alert">{{ error }}</p><p v-if="notice" class="success-message" role="status">{{ notice }}</p>
   <section class="form-panel"><h2>相关入口</h2><p class="field-help"><RouterLink to="/followup/returns" class="text-link">退养与接回、领养历史 →</RouterLink></p><p v-if="hasRole('ADOPTION_ADMIN')" class="field-help"><RouterLink to="/followup/credit" class="text-link">信用跟进与复核 →</RouterLink></p></section>
   <section v-if="summary" class="form-panel"><h2>待办概况</h2><p class="field-help">待反馈 {{ summary.pendingVisits }} 次 · 待接回退养 {{ summary.openReturns }} 件。逾期只提醒，不改变回访状态。</p></section>
   <section class="form-panel"><h2>筛选</h2>
     <form class="audit-filters" @submit.prevent="search">
-      <label>负责范围<select v-model="mine" @change="search"><option :value="true">只看我负责的回访</option><option :value="false">全部可见回访</option></select></label>
+      <label>负责范围<select v-model="mine" @change="search"><option :value="true">我的回访（领养中或由我核验）</option><option :value="false">全部可见回访</option></select></label>
       <label>状态<select v-model="state" @change="search"><option value="">全部</option><option v-for="s in ['PLANNED','SUBMITTED','COMPLETED','NEEDS_SUPPLEMENT','CANCELLED']" :key="s" :value="s">{{ visitState(s) }}</option></select></label>
     </form>
   </section>
   <section class="form-panel"><h2>回访列表 <span class="module-state">共 {{ total }} 条</span></h2>
-    <p v-if="!items.length" class="field-help">当前条件下没有回访计划。</p>
-    <article v-for="item in items" :key="item.id" class="history-item">
-      <div><strong>第 {{ item.sequenceNo }} 次回访 · 领养 #{{ item.adoptionId }}</strong><span class="module-state">{{ visitState(item.state) }}</span><span v-if="item.overdue" class="module-state">已逾期</span></div>
-      <p>应访日：{{ dueText(item.dueAt) }}</p>
-      <div><button class="secondary-button" :disabled="busy" @click="open(item.id)">查看回访 #{{ item.id }}</button></div>
+    <p v-if="!rows.length" class="field-help">当前条件下没有回访计划。</p>
+    <article v-for="row in rows" :key="row.visit.id" class="history-item">
+      <div><strong>第 {{ row.visit.sequenceNo }} 次回访 · 领养 #{{ row.visit.adoptionId }}</strong><span class="module-state">{{ visitState(row.visit.state) }}</span><span class="module-state">{{ relationLabel(row.relation) }}</span><span v-if="row.visit.overdue" class="module-state">已逾期</span></div>
+      <p>应访日：{{ dueText(row.visit.dueAt) }}</p>
+      <div><button class="secondary-button" :disabled="busy" @click="open(row.visit.id)">查看回访 #{{ row.visit.id }}</button></div>
     </article>
     <div class="pagination"><button :disabled="busy || page <= 1" @click="turn(-1)">上一页</button><span>第 {{ page }} 页</span><button :disabled="busy || page * 20 >= total" @click="turn(1)">下一页</button></div>
   </section>
@@ -85,6 +88,6 @@ onMounted(() => action(async () => { await refreshMe(); await load() }))
       <label>核验意见<textarea v-model="form.opinion" maxlength="500" rows="3" placeholder="说明判断依据，不超过 500 字。" /></label>
       <button class="primary-button" :disabled="busy">提交核验</button>
     </form>
-    <p v-if="detail.visit.state === 'SUBMITTED' && !hasRole('ADOPTION_ADMIN')" class="field-help">核验由领养管理员办理。</p>
+    <p v-if="detail.visit.state === 'SUBMITTED' && !canReview()" class="field-help">核验由领养管理员或被指定的志愿者办理。</p>
   </section>
 </template>

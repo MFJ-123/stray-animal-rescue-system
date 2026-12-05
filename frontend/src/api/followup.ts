@@ -6,6 +6,8 @@ import type { Page } from './access'
 export interface Visit { id: string; adoptionId: string; sequenceNo: number; dueAt: string; reviewerId: string | null; overdue: boolean; state: string; cancelReason: string | null; version: number }
 export interface Feedback { id: string; visitId: string; authorId: string; detail: string; decision: string; opinion: string; attachmentIds: string; replacesId: string | null; submittedAt: string }
 export interface VisitDetail { visit: Visit; feedbacks: Feedback[] }
+/** 列表行带“我与这条回访的关系”，据此显示提交反馈或核验入口。 */
+export interface VisitRow { visit: Visit; relation: 'ADOPTER' | 'REVIEWER' | 'ADMIN' | 'OTHER' }
 export interface ReturnCase { id: string; adoptionId: string; reason: string; state: string; receiverId: string | null; receivedAt: string | null; version: number }
 export interface ReturnReceipt { returnId: string; adoptionId: string; receiverId: string; receivedAt: string; unresolvedVisits: string }
 export interface HistoryEntry { adoptionId: string; animalId: string; animalName: string; adopterNickname: string | null; effectiveAt: string; endedAt: string | null; endReason: string | null }
@@ -16,6 +18,7 @@ export const visitState = (v: string) => ({ PLANNED: '待反馈', SUBMITTED: '�
 export const returnState = (v: string) => ({ PENDING: '待接回', CANCELLED: '已撤回', RECEIVED: '已接回' }[v] || v)
 export const creditState = (v: string) => ({ REVIEW: '待人工复核', LIMITED: '已限制', CLEARED: '已解除' }[v] || v)
 export const decisionLabel = (v: string) => ({ COMPLETED: '核验通过', NEEDS_SUPPLEMENT: '要求补充' }[v] || v)
+export const relationLabel = (v: string) => ({ ADOPTER: '我是领养人', REVIEWER: '我是核验人', ADMIN: '管理查看', OTHER: '可见' }[v] || v)
 export const kindLabel = (v: string) => ({ SPAM: '广告或灌水', ABUSE: '辱骂或骚扰', PRIVACY: '泄露隐私', FALSE: '虚假信息', OTHER: '其他' }[v] || v)
 /** 应访日（交接时刻 +7/+30/+90 日）在页面按本地时区显示。 */
 export const dueText = (v: string | null) => v ? new Date(v).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '暂无'
@@ -23,7 +26,7 @@ export const dueText = (v: string | null) => v ? new Date(v).toLocaleString('zh-
 export const loadVisits = async (mine: boolean, state: string, page: number) => {
   const params = new URLSearchParams({ mine: String(mine), page: String(page), pageSize: '20' })
   if (state) params.set('state', state)
-  return (await request<Page<Visit>>(`/visits?${params}`)).data
+  return (await request<Page<VisitRow>>(`/visits?${params}`)).data
 }
 export const loadVisit = async (id: string) => (await request<VisitDetail>(`/visits/${id}`)).data
 export const loadReturns = async (state: string, page: number) => {

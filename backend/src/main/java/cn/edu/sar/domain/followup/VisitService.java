@@ -93,20 +93,39 @@ public class VisitService {
             "visitId", Long.toString(visitId), "feedbackId", Long.toString(latest.id()), "decision", next));
         return detail(actor, visitId);
     }
-    /** 当前用户在办的回访数，用于工作台摘要。 */
-    public long countPending(long actor) { return repo.countOpenVisitsOfReviewer(actor); }
+    /** 当前用户参与且未结的回访数（待提交反馈或待核验），用于工作台摘要。 */
+    public long countPending(long actor) { return repo.countOpenVisitsInvolving(actor, adoptionsOf(actor)); }
     public VisitDetail detail(long actor, long visitId) {
         Visit visit = repo.visit(visitId, false);
         if (visit == null) throw new BusinessException(HttpStatus.NOT_FOUND, "VISIT_NOT_FOUND", "回访计划不存在");
         if (!mayRead(actor, visit)) throw new BusinessException(HttpStatus.FORBIDDEN, "OBJECT_FORBIDDEN", "无权查看此回访");
         return new VisitDetail(visit, repo.feedbacks(visitId));
     }
-    public Page<Visit> list(long actor, boolean mine, Long adoptionId, String state, int page, int size) {
+    /** “我的回访”按参与关系返回：被指定的核验人，或该领养关系的当前领养人。 */
+    public Page<VisitRow> list(long actor, boolean mine, Long adoptionId, String state, int page, int size) {
         Long reviewer = null;
-        if (mine) reviewer = actor;
-        else if (!access.load(actor).roles().contains("ADOPTION_ADMIN") && !access.load(actor).roles().contains("SYSTEM_ADMIN"))
+        List<Long> adopted = null;
+        if (mine) {
+            reviewer = actor;
+            adopted = adoptionsOf(actor);
+        } else if (!access.load(actor).roles().contains("ADOPTION_ADMIN") && !access.load(actor).roles().contains("SYSTEM_ADMIN"))
             throw new BusinessException(HttpStatus.FORBIDDEN, "OBJECT_FORBIDDEN", "只有领养管理员可以查看全部回访");
-        return new Page<>(repo.visits(reviewer, adoptionId, state, (page - 1) * size, size), repo.countVisits(reviewer, adoptionId, state), page, size);
+        int offset = (page - 1) * size;
+        Set<Long> owned = adopted == null ? Set.of() : Set.copyOf(adopted);
+        var items = repo.visits(reviewer, adopted, adoptionId, state, offset, size).stream()
+            .map(visit -> new VisitRow(visit, relationOf(actor, visit, owned))).toList();
+        return new Page<>(items, repo.countVisits(reviewer, adopted, adoptionId, state), page, size);
+    }
+    private String relationOf(long actor, Visit visit, Set<Long> ownedAdoptions) {
+        if (ownedAdoptions.contains(visit.adoptionId())) return "ADOPTER";
+        if (Objects.equals(visit.reviewerId(), actor)) return "REVIEWER";
+        var roles = access.load(actor).roles();
+        return roles.contains("ADOPTION_ADMIN") || roles.contains("SYSTEM_ADMIN") ? "ADMIN" : "OTHER";
+    }
+    /** 当前用户名下的领养编号；领养模块未接入时为空，列表退化为只看被指定的回访。 */
+    private List<Long> adoptionsOf(long actor) {
+        if (adoptions.isEmpty()) return List.of();
+        return adoptions.get(0).idsOf(actor);
     }
     public boolean mayRead(long actor, Visit visit) {
         if (Objects.equals(visit.reviewerId(), actor)) return true;

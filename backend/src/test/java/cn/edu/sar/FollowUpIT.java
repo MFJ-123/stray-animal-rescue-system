@@ -111,11 +111,27 @@ class FollowUpIT {
         assertThat(plan.created()).isEqualTo(3);
         assertThat(visits.createVisits(adoptionId, clock.instant(), reviewer).created()).isZero();
         var mine = visits.list(reviewer, true, adoptionId, null, 1, 20);
-        assertThat(mine.items()).hasSize(3).extracting(Visit::sequenceNo).containsExactly(1, 2, 3);
-        assertThat(mine.items()).extracting(Visit::dueAt)
+        assertThat(mine.items()).hasSize(3).extracting(row -> row.visit().sequenceNo()).containsExactly(1, 2, 3);
+        assertThat(mine.items()).extracting(row -> row.visit().dueAt())
             .containsExactly(clock.instant().plus(7, java.time.temporal.ChronoUnit.DAYS),
                 clock.instant().plus(30, java.time.temporal.ChronoUnit.DAYS),
                 clock.instant().plus(90, java.time.temporal.ChronoUnit.DAYS));
+    }
+
+    /** “我的回访”按参与关系返回：领养人看得到自己要反馈的那条，被指定的志愿者看得到要核验的那条。 */
+    @Test void myVisitsCoverBothAdopterAndAssignee() {
+        visits.createVisits(adoptionId, clock.instant(), reviewer);
+        var adopterRows = visits.list(adopter, true, null, null, 1, 20);
+        assertThat(adopterRows.items()).hasSize(3)
+            .extracting(row -> row.visit().adoptionId()).containsOnly(adoptionId);
+        assertThat(adopterRows.items()).extracting(row -> row.relation()).containsOnly("ADOPTER");
+        assertThat(visits.countPending(adopter)).isEqualTo(3);
+        assertThat(visits.list(reviewer, true, null, null, 1, 20).items()).hasSize(3)
+            .extracting(row -> row.relation()).containsOnly("REVIEWER");
+        assertThat(visits.list(other, true, null, null, 1, 20).items()).isEmpty();
+        var first = adopterRows.items().get(0).visit();
+        assertThat(visits.feedback(adopter, first.id(), "动物已适应新家，饮食与作息正常，按要求回访。", List.of(1L),
+            first.version(), suffix()).visit().state()).isEqualTo("SUBMITTED");
     }
 
     /** 需求 0034：当前领养人提交反馈，领养管理员或被指定的有效志愿者核验；两类无关账户都被拒绝。 */

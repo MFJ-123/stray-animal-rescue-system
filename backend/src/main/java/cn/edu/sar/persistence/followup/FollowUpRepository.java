@@ -30,23 +30,39 @@ public class FollowUpRepository {
     public Visit visitBySequence(long adoptionId, int sequence, boolean lock) {
         return jdbc.query("SELECT * FROM visit WHERE adoption_id=? AND sequence_no=?" + (lock ? " FOR UPDATE" : ""), visitMapper, adoptionId, sequence).stream().findFirst().orElse(null);
     }
-    public List<Visit> visits(Long reviewerId, Long adoptionId, String state, int offset, int limit) {
-        var where = new StringBuilder(" WHERE 1=1");
+    /**
+     * 回访列表。“我的回访”按参与关系筛选：被指定的核验人，或该领养关系的当前领养人；
+     * 传 adoptionId 时再按单条领养关系过滤。领养编号来自 AdoptionFacts，不在此处关联 adoption 表。
+     */
+    public List<Visit> visits(Long reviewerId, List<Long> adopterAdoptionIds, Long adoptionId, String state, int offset, int limit) {
         var args = new ArrayList<Object>();
-        if (reviewerId != null) { where.append(" AND reviewer_id=?"); args.add(reviewerId); }
-        if (adoptionId != null) { where.append(" AND adoption_id=?"); args.add(adoptionId); }
-        if (state != null && !state.isEmpty()) { where.append(" AND state=?"); args.add(state); }
+        var where = visitWhere(reviewerId, adopterAdoptionIds, adoptionId, state, args);
         args.add(limit); args.add(offset);
         return jdbc.query("SELECT * FROM visit" + where + " ORDER BY due_at,id LIMIT ? OFFSET ?", visitMapper, args.toArray());
     }
-    public long countVisits(Long reviewerId, Long adoptionId, String state) {
-        var where = new StringBuilder(" WHERE 1=1");
+    public long countVisits(Long reviewerId, List<Long> adopterAdoptionIds, Long adoptionId, String state) {
         var args = new ArrayList<Object>();
-        if (reviewerId != null) { where.append(" AND reviewer_id=?"); args.add(reviewerId); }
+        return jdbc.queryForObject("SELECT COUNT(*) FROM visit" + visitWhere(reviewerId, adopterAdoptionIds, adoptionId, state, args),
+            Long.class, args.toArray());
+    }
+    private static String visitWhere(Long reviewerId, List<Long> adopterAdoptionIds, Long adoptionId, String state, List<Object> args) {
+        var where = new StringBuilder(" WHERE 1=1");
+        boolean byAdoption = adopterAdoptionIds != null && !adopterAdoptionIds.isEmpty();
+        if (reviewerId != null && byAdoption) {
+            where.append(" AND (reviewer_id=? OR adoption_id IN (").append(placeholders(adopterAdoptionIds.size())).append("))");
+            args.add(reviewerId);
+            args.addAll(adopterAdoptionIds);
+        } else if (reviewerId != null) {
+            where.append(" AND reviewer_id=?"); args.add(reviewerId);
+        } else if (byAdoption) {
+            where.append(" AND adoption_id IN (").append(placeholders(adopterAdoptionIds.size())).append(")");
+            args.addAll(adopterAdoptionIds);
+        }
         if (adoptionId != null) { where.append(" AND adoption_id=?"); args.add(adoptionId); }
         if (state != null && !state.isEmpty()) { where.append(" AND state=?"); args.add(state); }
-        return jdbc.queryForObject("SELECT COUNT(*) FROM visit" + where, Long.class, args.toArray());
+        return where.toString();
     }
+    private static String placeholders(int count) { return String.join(",", Collections.nCopies(count, "?")); }
     /** 复用已有计划：先登记再读回，重复触发得到同一组编号。 */
     public long ensureVisit(long adoptionId, int sequence, Instant dueAt, Long reviewerId) {
         jdbc.update("INSERT INTO visit(adoption_id,sequence_no,due_at,reviewer_id) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE adoption_id=adoption_id",
@@ -65,6 +81,21 @@ public class FollowUpRepository {
     }
     public long countOpenVisitsOfReviewer(long reviewerId) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM visit WHERE reviewer_id=? AND state IN ('PLANNED','SUBMITTED','NEEDS_SUPPLEMENT')", Long.class, reviewerId);
+    }
+    /** 我参与且未结的回访数：待我提交反馈的（领养人）与待我核验的（指定志愿者）都算。 */
+    public long countOpenVisitsInvolving(long actor, List<Long> adopterAdoptionIds) {
+        var args = new ArrayList<Object>();
+        String where;
+        if (adopterAdoptionIds == null || adopterAdoptionIds.isEmpty()) {
+            where = " AND reviewer_id=?";
+            args.add(actor);
+        } else {
+            where = " AND (reviewer_id=? OR adoption_id IN (" + placeholders(adopterAdoptionIds.size()) + "))";
+            args.add(actor);
+            args.addAll(adopterAdoptionIds);
+        }
+        return jdbc.queryForObject("SELECT COUNT(*) FROM visit WHERE state IN ('PLANNED','SUBMITTED','NEEDS_SUPPLEMENT')" + where,
+            Long.class, args.toArray());
     }
     public List<Visit> openVisitsOfReviewer(long reviewerId) {
         return jdbc.query("SELECT * FROM visit WHERE reviewer_id=? AND state IN ('PLANNED','SUBMITTED','NEEDS_SUPPLEMENT') ORDER BY due_at,id",
