@@ -14,7 +14,7 @@ public class FollowUpRepository {
     private final JdbcTemplate jdbc;
     public FollowUpRepository(JdbcTemplate jdbc) { this.jdbc = jdbc; }
     public JdbcTemplate jdbc() { return jdbc; }
-    public static LocalDateTime at(Instant value) { return LocalDateTime.ofInstant(value, ZoneOffset.UTC); }
+    public static LocalDateTime at(Instant value) { return value == null ? null : LocalDateTime.ofInstant(value, ZoneOffset.UTC); }
     static Instant instant(ResultSet r, String name) throws SQLException {
         LocalDateTime value = r.getObject(name, LocalDateTime.class);
         return value == null ? null : value.toInstant(ZoneOffset.UTC);
@@ -22,7 +22,7 @@ public class FollowUpRepository {
 
     private final RowMapper<Visit> visitMapper = (r, n) -> new Visit(r.getLong("id"), r.getLong("adoption_id"),
         r.getInt("sequence_no"), instant(r, "due_at"), (Long) r.getObject("reviewer_id", Long.class), r.getBoolean("overdue"),
-        r.getString("state"), r.getString("cancel_reason"), r.getLong("version"));
+        instant(r, "supplement_at"), r.getString("state"), r.getString("cancel_reason"), r.getLong("version"));
 
     public Visit visit(long id, boolean lock) {
         return jdbc.query("SELECT * FROM visit WHERE id=?" + (lock ? " FOR UPDATE" : ""), visitMapper, id).stream().findFirst().orElse(null);
@@ -69,8 +69,9 @@ public class FollowUpRepository {
             adoptionId, sequence, at(dueAt), reviewerId);
         return jdbc.queryForObject("SELECT id FROM visit WHERE adoption_id=? AND sequence_no=?", Long.class, adoptionId, sequence);
     }
-    public void updateVisit(long id, String state, boolean overdue, String cancelReason) {
-        jdbc.update("UPDATE visit SET state=?,overdue=?,cancel_reason=?,version=version+1 WHERE id=?", state, overdue, cancelReason, id);
+    public void updateVisit(long id, String state, boolean overdue, String cancelReason, Instant supplementAt) {
+        jdbc.update("UPDATE visit SET state=?,overdue=?,cancel_reason=?,supplement_at=?,version=version+1 WHERE id=?",
+            state, overdue, cancelReason, at(supplementAt), id);
     }
     public void reviewFeedback(long feedbackId, String decision, String opinion) {
         jdbc.update("UPDATE visit_feedback SET decision=?,opinion=? WHERE id=?", decision, opinion, feedbackId);
@@ -298,6 +299,9 @@ public class FollowUpRepository {
         return state == null || state.isEmpty()
             ? jdbc.queryForObject("SELECT COUNT(*) FROM report", Long.class)
             : jdbc.queryForObject("SELECT COUNT(*) FROM report WHERE state=?", Long.class, state);
+    }
+    public long countReportsBy(long reporterId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM report WHERE reporter_id=?", Long.class, reporterId);
     }
     public List<Report> reportsBy(long reporterId, int offset, int limit) {
         return jdbc.query("SELECT * FROM report WHERE reporter_id=? ORDER BY id DESC LIMIT ? OFFSET ?", reportMapper, reporterId, limit, offset);

@@ -79,7 +79,7 @@ onMounted(() => action(async () => { await refreshMe(); await load() }))
     <p v-if="!detail.feedbacks.length" class="field-help">还没有提交过反馈。</p>
     <form v-if="canFeedback()" @submit.prevent="submitFeedback">
       <label>回访反馈<textarea v-model="form.detail" required minlength="20" maxlength="500" rows="4" placeholder="动物的健康、居住与照护情况，20 至 500 字。" /></label>
-      <label>附件编号<input v-model="form.attachmentIds" maxlength="200" placeholder="可选，1 至 6 个编号，用逗号分隔。" /></label>
+      <label>附件编号<input v-model="form.attachmentIds" maxlength="200" placeholder="必填，1 至 6 个编号，用逗号分隔。" /></label>
       <p class="field-help">逾期不影响提交，只会在列表中标出，供领养管理员跟进。</p>
       <button class="primary-button" :disabled="busy">提交反馈</button>
     </form>

@@ -330,6 +330,42 @@ class FollowUpIT {
         }
     }
 
+    /** 0033「待补充超三日再提醒」：要求补充满三日才提醒一次，同一条计划不重复投递。 */
+    @Test void supplementReminderWaitsThreeDaysAndFiresOnce() {
+        long visitId = visits.createVisits(adoptionId, clock.instant(), reviewer).visitIds().get(0);
+        // 到应访日之后再提交与核验，才轮到“待补充”的提醒。
+        clock.now.set(clock.instant().plus(8, java.time.temporal.ChronoUnit.DAYS));
+        long planned = visits.detail(adopter, visitId).visit().version();
+        var submitted = visits.feedback(adopter, visitId, "已拍摄新环境与食盆照片，猫咪适应良好。", List.of(1L, 2L), planned, suffix());
+        visits.review(reviewer, visitId, "NEEDS_SUPPLEMENT", "照片未拍到饮用水，请补充。", submitted.visit().version(), suffix());
+        clock.now.set(clock.instant().plus(2, java.time.temporal.ChronoUnit.DAYS));
+        visits.remindVisits(clock.instant());
+        job.run();
+        job.run();
+        assertThat(supplementReminders(visitId)).as("补充满三日之内不提醒").isEmpty();
+        clock.now.set(clock.instant().plus(1, java.time.temporal.ChronoUnit.DAYS));
+        visits.remindVisits(clock.instant());
+        visits.remindVisits(clock.instant());
+        job.run();
+        job.run();
+        assertThat(supplementReminders(visitId)).as("超三日提醒且只提醒一次").hasSize(1);
+    }
+
+    List<MessageService.Notice> supplementReminders(long visitId) {
+        return messages.inbox(reviewer, Boolean.FALSE, 1, 50).items().stream()
+            .filter(item -> item.eventKey().startsWith("VISIT:" + visitId + ":SUPPLEMENT:")).toList();
+    }
+
+    /** 举报列表分页总数：非管理员只统计本人举报，不能拿全站条数凑分页。 */
+    @Test void nonAdminReportTotalCountsOnlyOwnReports() {
+        reports.submit(reporter, "ANIMAL", 42L, "SPAM", "重复发布广告内容，影响浏览。", suffix());
+        reports.submit(reporter, "ANIMAL", 43L, "SPAM", "再次重复发布广告内容。", suffix());
+        reports.submit(other, "ANIMAL", 44L, "SPAM", "他人提交的举报内容。", suffix());
+        var mine = reports.list(reporter, "", 1, 20);
+        assertThat(mine.items()).allSatisfy(item -> assertThat(item.reporterId()).isEqualTo(reporter));
+        assertThat(mine.total()).as("总数与本人可见条数一致").isEqualTo(mine.items().size());
+    }
+
     @TestConfiguration static class Fixtures {
         @Bean @Primary TestClock followUpClock() { return new TestClock(); }
         @Bean @Primary FakeAdoptions fakeAdoptions() { return new FakeAdoptions(); }

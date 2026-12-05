@@ -6,8 +6,9 @@ import java.util.List;
 /** C6 的对外返回结构，字段与说明书表7.37—表7.41 对齐，全部为扁平标量。 */
 public final class FollowUpModels {
     private FollowUpModels() {}
+    /** supplementAt 是最近一次“要求补充”的时刻，用于三日宽限；未处于待补充时为空。 */
     public record Visit(long id, long adoptionId, int sequenceNo, Instant dueAt, Long reviewerId, boolean overdue,
-                        String state, String cancelReason, long version) {}
+                        Instant supplementAt, String state, String cancelReason, long version) {}
     public record Feedback(long id, long visitId, long authorId, String detail, String decision, String opinion,
                            List<Long> attachmentIds, Long replacesId, Instant submittedAt) {}
     public record VisitDetail(Visit visit, List<Feedback> feedbacks) {}

@@ -34,8 +34,7 @@ public class ReturnService {
     }
     @Transactional
     public ReturnCase request(long actor, long adoptionId, String reason, String requestId) {
-        Adoption adoption = adoptionFacts().find(adoptionId);
-        if (adoption == null) throw new BusinessException(HttpStatus.NOT_FOUND, "ADOPTION_NOT_FOUND", "领养关系不存在");
+        Adoption adoption = adoptionRequired(adoptionId);
         if (adoption.endedAt() != null) throw new BusinessException(HttpStatus.CONFLICT, "ADOPTION_ENDED", "该领养关系已经结束，无法申请退养");
         if (adoption.userId() != actor) throw new BusinessException(HttpStatus.FORBIDDEN, "NOT_ADOPTER", "只有当前领养人可以申请退养");
         ReturnCase open = repo.openReturn(adoptionId);
@@ -55,14 +54,13 @@ public class ReturnService {
         if (currentCase == null) throw new BusinessException(HttpStatus.NOT_FOUND, "RETURN_NOT_FOUND", "退养申请不存在");
         if (!currentCase.state().equals("PENDING")) throw new BusinessException(HttpStatus.CONFLICT, "RETURN_STATE", "该退养申请已经处理，请刷新查看");
         Versions.require(expectedVersion, currentCase.version());
-        Adoption adoption = adoptionFacts().find(currentCase.adoptionId());
-        if (adoption == null) throw new BusinessException(HttpStatus.NOT_FOUND, "ADOPTION_NOT_FOUND", "领养关系不存在");
+        Adoption adoption = adoptionRequired(currentCase.adoptionId());
         careFacts().transferToCare(adoption.animalId(), receiverId, basis);
         adoptionFacts().end(currentCase.adoptionId(), "RETURN", id);
         Instant now = clock.instant();
         repo.receiveReturn(id, receiverId, now);
         var open = repo.openVisits(currentCase.adoptionId());
-        for (Visit visit : open) repo.updateVisit(visit.id(), "CANCELLED", visit.overdue(), "退养接回");
+        for (Visit visit : open) repo.updateVisit(visit.id(), "CANCELLED", visit.overdue(), "退养接回", visit.supplementAt());
         String unresolvedVisits = open.isEmpty() ? "NONE" : "CANCELLED";
         audits.append(new AuditWriter.Change(actor, "FOLLOWUP", "RETURN_CASE", id, "RETURN_RECEIVED", "PENDING", "RECEIVED", basis, requestId));
         var event = events.append("RETURN:" + id + ":RECEIVED", "RETURN_RECEIVED", "RETURN_CASE", id, Map.of(
@@ -76,8 +74,7 @@ public class ReturnService {
     public ReturnCase withdraw(long actor, long id, String reason, long expectedVersion, String requestId) {
         ReturnCase currentCase = repo.returnCase(id, true);
         if (currentCase == null) throw new BusinessException(HttpStatus.NOT_FOUND, "RETURN_NOT_FOUND", "退养申请不存在");
-        Adoption adoption = adoptionFacts().find(currentCase.adoptionId());
-        if (adoption == null) throw new BusinessException(HttpStatus.NOT_FOUND, "ADOPTION_NOT_FOUND", "领养关系不存在");
+        Adoption adoption = adoptionRequired(currentCase.adoptionId());
         if (adoption.userId() != actor) throw new BusinessException(HttpStatus.FORBIDDEN, "NOT_ADOPTER", "只有当前领养人可以撤销退养申请");
         if (!currentCase.state().equals("PENDING"))
             throw new BusinessException(HttpStatus.CONFLICT, "RETURN_STATE", "该退养申请已经处理，无法撤销");
@@ -92,15 +89,14 @@ public class ReturnService {
         var roles = current.load(actor).roles();
         List<Long> scope = null;
         if (!roles.contains("ADOPTION_ADMIN") && !roles.contains("SYSTEM_ADMIN")) {
-            scope = adoptionFacts().idsOf(actor);
+            scope = adoptionIdsOf(actor);
             if (scope.isEmpty()) return new Page<>(List.of(), 0, page, size);
         }
         return new Page<>(repo.returns(scope, state, (page - 1) * size, size), repo.countReturns(scope, state), page, size);
     }
     /** 幂等重放时复查：申请人必须仍是当前领养人。 */
     public void assertCanRequest(long actor, long adoptionId) {
-        Adoption adoption = adoptionFacts().find(adoptionId);
-        if (adoption == null) throw new BusinessException(HttpStatus.NOT_FOUND, "ADOPTION_NOT_FOUND", "领养关系不存在");
+        Adoption adoption = adoptionRequired(adoptionId);
         if (adoption.endedAt() != null) throw new BusinessException(HttpStatus.CONFLICT, "ADOPTION_ENDED", "该领养关系已经结束");
         if (adoption.userId() != actor) throw new BusinessException(HttpStatus.FORBIDDEN, "NOT_ADOPTER", "只有当前领养人可以申请退养");
     }
@@ -110,15 +106,14 @@ public class ReturnService {
     public void assertCanWithdraw(long actor, long id) {
         ReturnCase currentCase = repo.returnCase(id, false);
         if (currentCase == null) throw new BusinessException(HttpStatus.NOT_FOUND, "RETURN_NOT_FOUND", "退养申请不存在");
-        Adoption adoption = adoptionFacts().find(currentCase.adoptionId());
-        if (adoption == null) throw new BusinessException(HttpStatus.NOT_FOUND, "ADOPTION_NOT_FOUND", "领养关系不存在");
+        Adoption adoption = adoptionRequired(currentCase.adoptionId());
         if (adoption.userId() != actor) throw new BusinessException(HttpStatus.FORBIDDEN, "NOT_ADOPTER", "只有当前领养人可以撤销退养申请");
     }
     /** 当前用户可见的待处理退养数，用于工作台摘要。 */
     public long countOpen(long actor) {
         var roles = current.load(actor).roles();
         if (roles.contains("ADOPTION_ADMIN") || roles.contains("SYSTEM_ADMIN")) return repo.countReturns(null, "PENDING");
-        var ids = adoptionFacts().idsOf(actor);
+        var ids = adoptionIdsOf(actor);
         return ids.isEmpty() ? 0 : repo.countReturns(ids, "PENDING");
     }
     /** 领养历史（SAR-SYS-0032）：非管理员看到的摘要隐去历任领养人身份。 */
@@ -138,8 +133,28 @@ public class ReturnService {
         if (value == null) return false;
         var roles = current.load(actor).roles();
         if (roles.contains("ADOPTION_ADMIN") || roles.contains("SYSTEM_ADMIN")) return true;
-        Adoption adoption = adoptionFacts().find(value.adoptionId());
+        Adoption adoption = adoptionOrNull(value.adoptionId());
         return adoption != null && adoption.userId() == actor;
+    }
+    /** 读路径先问每个已接入的实现，第一个找到的为准：测试替身与真实实现并存时不会取错。 */
+    private Adoption adoptionOrNull(long adoptionId) {
+        for (AdoptionFacts facts : adoptions) {
+            Adoption adoption = facts.find(adoptionId);
+            if (adoption != null) return adoption;
+        }
+        return null;
+    }
+    private Adoption adoptionRequired(long adoptionId) {
+        Adoption adoption = adoptionOrNull(adoptionId);
+        if (adoption == null) throw new BusinessException(HttpStatus.NOT_FOUND, "ADOPTION_NOT_FOUND", "领养关系不存在");
+        return adoption;
+    }
+    private List<Long> adoptionIdsOf(long actor) {
+        for (AdoptionFacts facts : adoptions) {
+            List<Long> ids = facts.idsOf(actor);
+            if (ids != null) return ids;
+        }
+        throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "ADOPTION_UNAVAILABLE", "领养模块尚未接入，暂不能办理退养");
     }
     private AdoptionFacts adoptionFacts() {
         if (adoptions.isEmpty()) throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "ADOPTION_UNAVAILABLE", "领养模块尚未接入，暂不能办理退养");

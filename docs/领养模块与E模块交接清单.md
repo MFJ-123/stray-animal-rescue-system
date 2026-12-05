@@ -36,7 +36,7 @@ E 的 `AdoptionFacts` 接口由 D 实现（代码放 `cn.edu.sar.domain.adoption
 ## 三、事务与锁的约定
 
 1. **交接的外层事务由 D 开启**（`AdoptionService.confirmHandover`），E 的 `createVisits` 必须加入同一事务（`REQUIRED`），不能 `REQUIRES_NEW`、不能异步。
-2. D 的加锁顺序是 **动物 → 申请 → 预留 → 交接 → adoption**。E 的顺序是 **return_case → visit → adoption（D 的 `end` 按主键 UPDATE）**，两条链只在最后一段相遇，不构成环；`createVisits` 只 INSERT `visit`、不碰 `adoption`，不会在 D 的链条中间插一把锁。
+2. D 的加锁顺序是 **动物 → 申请 → 预留 → 交接 → adoption**。E 接回的实际顺序是 **志愿者账户行（`access.lockActiveVolunteer`）→ `return_case` → 动物（C 的 `transferToCare`）→ `adoption`（D 的 `end`，按主键 UPDATE）→ `visit`（逐条置 `CANCELLED`）**：账户行只被资格暂停与接回用到，两条链不在同一对象上反向加锁；`adoption` 之前的“动物”一步与 D 的链条同向，因此不构成环。`createVisits` 只 INSERT `visit`、不碰 `adoption`，不会在 D 的链条中间插一把锁。
 3. 交接失败时，D 的 adoption、申请状态、预留、审计、事件与 E 的 visit 计划必须一起回滚——这一点 D 侧已有自动化用例（用测试替身模拟失败），接真实 E 后需要再跑一次。
 
 ## 四、字段与状态约定

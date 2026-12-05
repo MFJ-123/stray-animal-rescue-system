@@ -60,7 +60,7 @@ public class ReportService {
         boolean admin = access.load(actor).roles().contains("SYSTEM_ADMIN");
         int offset = (page - 1) * size;
         if (admin) return new Page<>(repo.reports(state, offset, size), repo.countReports(state), page, size);
-        return new Page<>(repo.reportsBy(actor, offset, size), repo.countReports(null), page, size);
+        return new Page<>(repo.reportsBy(actor, offset, size), repo.countReportsBy(actor), page, size);
     }
     public FollowUpRepository.Report find(long id) { return repo.report(id, false); }
 }

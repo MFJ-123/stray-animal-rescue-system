@@ -3,8 +3,8 @@ import { versionedCommand } from './commands'
 import type { Page } from './access'
 
 /** C6 退养与回访（SAR-SYS-0031～0035）：字段与后端记录一一对应。 */
-export interface Visit { id: string; adoptionId: string; sequenceNo: number; dueAt: string; reviewerId: string | null; overdue: boolean; state: string; cancelReason: string | null; version: number }
-export interface Feedback { id: string; visitId: string; authorId: string; detail: string; decision: string; opinion: string; attachmentIds: string; replacesId: string | null; submittedAt: string }
+export interface Visit { id: string; adoptionId: string; sequenceNo: number; dueAt: string; reviewerId: string | null; overdue: boolean; supplementAt: string | null; state: string; cancelReason: string | null; version: number }
+export interface Feedback { id: string; visitId: string; authorId: string; detail: string; decision: string; opinion: string; attachmentIds: number[]; replacesId: string | null; submittedAt: string }
 export interface VisitDetail { visit: Visit; feedbacks: Feedback[] }
 /** 列表行带“我与这条回访的关系”，据此显示提交反馈或核验入口。 */
 export interface VisitRow { visit: Visit; relation: 'ADOPTER' | 'REVIEWER' | 'ADMIN' | 'OTHER' }

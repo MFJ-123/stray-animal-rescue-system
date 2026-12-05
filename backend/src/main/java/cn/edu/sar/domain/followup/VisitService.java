@@ -44,11 +44,13 @@ public class VisitService {
         }
         return new VisitPlan(List.copyOf(ids), created);
     }
-    /** 分钟扫描：到应访日提醒一次，逾期后提醒并把计划标为逾期；重放不会重复投递。 */
+    /** 分钟扫描：到应访日提醒一次，逾期后提醒并把计划标为逾期；待补充的按“要求补充满三日”再提醒一次。 */
     @Transactional
     public int remindVisits(Instant now) {
         int queued = 0;
         for (Visit visit : repo.dueVisits(now)) {
+            boolean supplement = visit.state().equals("NEEDS_SUPPLEMENT") && visit.supplementAt() != null;
+            if (supplement && now.isBefore(visit.supplementAt().plus(Duration.ofDays(3)))) continue;
             Long recipient = visit.reviewerId();
             if (recipient == null) {
                 // 交接时未指定回访人（由领养管理员执行）：提醒改发当前领养人，否则这条提醒没人收。
@@ -57,11 +59,14 @@ public class VisitService {
                 recipient = adoption.userId();
             }
             boolean overdue = now.isAfter(visit.dueAt().plus(Duration.ofDays(3)));
-            if (overdue && !visit.overdue()) repo.updateVisit(visit.id(), visit.state(), true, visit.cancelReason());
-            String key = "VISIT:" + visit.id() + (overdue ? ":OVERDUE" : ":DUE:" + day(visit.dueAt()));
+            if (overdue && !visit.overdue())
+                repo.updateVisit(visit.id(), visit.state(), true, visit.cancelReason(), visit.supplementAt());
+            String key = supplement
+                ? "VISIT:" + visit.id() + ":SUPPLEMENT:" + visit.supplementAt().getEpochSecond()
+                : "VISIT:" + visit.id() + (overdue ? ":OVERDUE" : ":DUE:" + day(visit.dueAt()));
             events.append(key, "VISIT_REMINDER", "VISIT", visit.id(), Map.of(
                 "visitId", Long.toString(visit.id()), "recipientId", Long.toString(recipient),
-                "status", overdue ? "OVERDUE" : "DUE"));
+                "status", supplement ? "SUPPLEMENT" : overdue ? "OVERDUE" : "DUE"));
             queued++;
         }
         return queued;
@@ -76,7 +81,7 @@ public class VisitService {
         Versions.require(expectedVersion, visit.version());
         Feedback previous = repo.latestFeedback(visitId);
         long feedbackId = repo.insertFeedback(visitId, actor, detail, attachments, previous == null ? null : previous.id(), clock.instant());
-        repo.updateVisit(visitId, "SUBMITTED", visit.overdue(), visit.cancelReason());
+        repo.updateVisit(visitId, "SUBMITTED", visit.overdue(), visit.cancelReason(), null);
         audits.append(new AuditWriter.Change(actor, "FOLLOWUP", "VISIT", visitId, "VISIT_FEEDBACK_SUBMITTED", visit.state(), "SUBMITTED", detail, requestId));
         events.append("VISIT:" + visitId + ":FEEDBACK:" + feedbackId, "VISIT_FEEDBACK_SUBMITTED", "VISIT", visitId, Map.of(
             "visitId", Long.toString(visitId), "feedbackId", Long.toString(feedbackId)));
@@ -93,7 +98,8 @@ public class VisitService {
         if (latest == null) throw new BusinessException(HttpStatus.CONFLICT, "VISIT_FEEDBACK_MISSING", "回访人尚未提交反馈");
         repo.reviewFeedback(latest.id(), decision, opinion);
         String next = decision.equals("COMPLETED") ? "COMPLETED" : "NEEDS_SUPPLEMENT";
-        repo.updateVisit(visitId, next, visit.overdue(), visit.cancelReason());
+        repo.updateVisit(visitId, next, visit.overdue(), visit.cancelReason(),
+            next.equals("NEEDS_SUPPLEMENT") ? clock.instant() : null);
         audits.append(new AuditWriter.Change(actor, "FOLLOWUP", "VISIT", visitId, "VISIT_REVIEWED", "SUBMITTED", next, opinion, requestId));
         events.append("VISIT:" + visitId + ":REVIEW:" + latest.id(), "VISIT_REVIEWED", "VISIT", visitId, Map.of(
             "visitId", Long.toString(visitId), "feedbackId", Long.toString(latest.id()), "decision", next));
@@ -111,27 +117,31 @@ public class VisitService {
     public Page<VisitRow> list(long actor, boolean mine, Long adoptionId, String state, int page, int size) {
         Long reviewer = null;
         List<Long> adopted = null;
+        var roles = access.load(actor).roles();
+        boolean admin = roles.contains("ADOPTION_ADMIN") || roles.contains("SYSTEM_ADMIN");
         if (mine) {
             reviewer = actor;
             adopted = adoptionsOf(actor);
-        } else if (!access.load(actor).roles().contains("ADOPTION_ADMIN") && !access.load(actor).roles().contains("SYSTEM_ADMIN"))
-            throw new BusinessException(HttpStatus.FORBIDDEN, "OBJECT_FORBIDDEN", "只有领养管理员可以查看全部回访");
+        } else if (!admin) throw new BusinessException(HttpStatus.FORBIDDEN, "OBJECT_FORBIDDEN", "只有领养管理员可以查看全部回访");
         int offset = (page - 1) * size;
         Set<Long> owned = adopted == null ? Set.of() : Set.copyOf(adopted);
         var items = repo.visits(reviewer, adopted, adoptionId, state, offset, size).stream()
-            .map(visit -> new VisitRow(visit, relationOf(actor, visit, owned))).toList();
+            .map(visit -> new VisitRow(visit, relationOf(actor, visit, owned, admin))).toList();
         return new Page<>(items, repo.countVisits(reviewer, adopted, adoptionId, state), page, size);
     }
-    private String relationOf(long actor, Visit visit, Set<Long> ownedAdoptions) {
+    /** 关系判定沿用上面已取到的角色，避免每行再查一次权限。 */
+    private String relationOf(long actor, Visit visit, Set<Long> ownedAdoptions, boolean admin) {
         if (ownedAdoptions.contains(visit.adoptionId())) return "ADOPTER";
         if (Objects.equals(visit.reviewerId(), actor)) return "REVIEWER";
-        var roles = access.load(actor).roles();
-        return roles.contains("ADOPTION_ADMIN") || roles.contains("SYSTEM_ADMIN") ? "ADMIN" : "OTHER";
+        return admin ? "ADMIN" : "OTHER";
     }
     /** 当前用户名下的领养编号；领养模块未接入时为空，列表退化为只看被指定的回访。 */
     private List<Long> adoptionsOf(long actor) {
-        if (adoptions.isEmpty()) return List.of();
-        return adoptions.get(0).idsOf(actor);
+        for (AdoptionFacts facts : adoptions) {
+            List<Long> ids = facts.idsOf(actor);
+            if (ids != null) return ids;
+        }
+        return List.of();
     }
     public boolean mayRead(long actor, Visit visit) {
         if (Objects.equals(visit.reviewerId(), actor)) return true;
@@ -171,8 +181,11 @@ public class VisitService {
         return adoption;
     }
     private Adoption adoptionOrNull(long adoptionId) {
-        if (adoptions.isEmpty()) return null;
-        return adoptions.get(0).find(adoptionId);
+        for (AdoptionFacts facts : adoptions) {
+            Adoption adoption = facts.find(adoptionId);
+            if (adoption != null) return adoption;
+        }
+        return null;
     }
     /** 供对象权限策略复用，不改变当前登录身份。 */
     public Visit find(long visitId) { return repo.visit(visitId, false); }

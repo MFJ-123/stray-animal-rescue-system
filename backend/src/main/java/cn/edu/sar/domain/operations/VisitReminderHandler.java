@@ -19,10 +19,12 @@ public class VisitReminderHandler implements OutboxHandler {
         long visitId = Long.parseLong(event.payload().get("visitId"));
         var visit = repo.visit(visitId, false);
         String due = visit == null ? "" : visit.dueAt().atZone(ZoneOffset.UTC).format(DAY);
-        boolean overdue = "OVERDUE".equals(event.payload().get("status"));
-        String summary = overdue
-            ? "第" + (visit == null ? "" : visit.sequenceNo()) + "次回访已逾期（应访日 " + due + "），请尽快补交反馈"
-            : "第" + (visit == null ? "" : visit.sequenceNo()) + "次回访应在 " + due + " 前提交反馈";
+        String sequence = visit == null ? "" : String.valueOf(visit.sequenceNo());
+        String status = event.payload().get("status");
+        String summary;
+        if ("SUPPLEMENT".equals(status)) summary = "第" + sequence + "次回访仍待补充材料（应访日 " + due + "），请尽快补齐";
+        else if ("OVERDUE".equals(status)) summary = "第" + sequence + "次回访已逾期（应访日 " + due + "），请尽快补交反馈";
+        else summary = "第" + sequence + "次回访应在 " + due + " 前提交反馈";
         messages.deliver(event.eventKey(), Long.parseLong(recipient), summary);
     }
 }
