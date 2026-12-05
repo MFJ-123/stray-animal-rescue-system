@@ -11,15 +11,21 @@ export const businessModules = [
   { path: '/operations', title: '消息与运营', owner: 'A / E', number: '07', description: '消息、举报、统计及操作追溯。' },
 ] as const
 
-const landing = (path: string): RouteComponent => {
+const moduleComponent = (path: string): RouteComponent => {
   if (path === '/access') return () => import('../../views/access/AccountView.vue')
   if (path === '/operations') return () => import('../../views/operations/OperationsView.vue')
+  if (path === '/animalcare') return () => import('../../views/animalcare/AnimalListView.vue')
   if (path === '/followup') return () => import('../../views/followup/VisitsView.vue')
   return () => import('../../views/ModuleView.vue')
 }
 
-export const businessRoutes: RouteRecordRaw[] = businessModules.map(module => ({
-  path: module.path,
-  component: landing(module.path),
-  meta: { ...module },
-}))
+export const businessRoutes: RouteRecordRaw[] = [
+  ...businessModules.map(module => ({
+    path: module.path,
+    component: moduleComponent(module.path),
+    meta: { ...module },
+  })),
+  { path: '/animalcare/:id', component: () => import('../../views/animalcare/AnimalDetailView.vue'), meta: { title: '动物档案详情', owner: 'C' } },
+  { path: '/animals', component: () => import('../../views/animalcare/PublicAnimalsView.vue'), meta: { title: '待领养动物' } },
+  { path: '/animals/:id', component: () => import('../../views/animalcare/PublicAnimalDetailView.vue'), meta: { title: '待领养动物详情' } },
+]
