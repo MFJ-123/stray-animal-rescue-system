@@ -162,7 +162,6 @@ class AccessIT {
     @TestConfiguration static class Fixtures {
         @Bean @Primary TestClock testClock(){return new TestClock();}
         @Bean Providers providers(){return new Providers();}
-        @Bean ResponsibilityProvider taskProvider(Providers p){return provider("TASK",p);}
         @Bean ResponsibilityProvider careProvider(Providers p){return provider("CARE",p);}
         @Bean ResponsibilityProvider followupProvider(Providers p){return provider("FOLLOWUP",p);}
         ResponsibilityProvider provider(String name,Providers p){return new ResponsibilityProvider(){
