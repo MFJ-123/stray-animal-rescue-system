@@ -46,6 +46,18 @@ public class AnimalCareAdapter implements AnimalCarePort {
     }
 
     @Override
+    public void reserve(long actor, long animalId) {
+        // checkHandover 会锁定动物行并返回当前版本，随后按版本推进为 RESERVED
+        var check = animals.checkHandover(animalId, null);
+        animals.reserve(actor, animalId, check.version());
+    }
+
+    @Override
+    public void releaseReservation(long actor, long animalId, String reason) {
+        animals.releaseReservation(actor, animalId, reason);
+    }
+
+    @Override
     public void finishCareForAdoption(long actor, long animalId, long adopterId, long adoptionId) {
         animals.finishCareForAdoption(actor, animalId, adopterId, adoptionId);
     }

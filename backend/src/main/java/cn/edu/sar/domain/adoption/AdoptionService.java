@@ -85,6 +85,7 @@ public class AdoptionService {
         if (reservation != null && reservation.active()) {
             repo.releaseReservation(reservation.id(), "WITHDRAWN", now);
             repo.cancelHandover(reservation.id());
+            animalCare.releaseReservation(actor, row.animalId(), "WITHDRAWN");
         }
         repo.updateApplication(applicationId, "CANCELLED", null, row.decisionNote(), null, row.conditionVersion(), expectedVersion, now);
         audits.append(new AuditWriter.Change(actor, "ADOPTION", "APPLICATION", applicationId, "WITHDRAW",
@@ -132,6 +133,7 @@ public class AdoptionService {
                 animalCare.requireAdoptable(row.animalId());
                 // 资格在提交后被暂停时，审核通过这一入口也必须拦住。
                 followUp.requireEligible(row.applicantId());
+                animalCare.reserve(admin, row.animalId());
                 try {
                     long reservationId = repo.insertReservation(applicationId, row.animalId(), now, now.plus(RESERVATION_TTL));
                     repo.insertHandover(reservationId, applicationId, row.animalId(), row.applicantId(), now);
@@ -259,6 +261,7 @@ public class AdoptionService {
             if (reservation == null || !reservation.active() || reservation.expiresAt().isAfter(now)) continue;
             repo.releaseReservation(reservation.id(), "EXPIRED", now);
             repo.cancelHandover(reservation.id());
+            if (application != null) animalCare.releaseReservation(application.applicantId(), reservation.animalId(), "EXPIRED");
             if (application != null && "RESERVED".equals(application.state())) {
                 repo.updateApplication(application.id(), "TERMINATED", null, "EXPIRED", null,
                     application.conditionVersion(), application.version(), now);

@@ -266,6 +266,8 @@ class AdoptionIT {
         public boolean animalAvailable() { return true; }
         public void requireAdoptable(long animalId) { adoptableChecks.incrementAndGet(); }
         public void finishCareForAdoption(long actor, long animalId, long adopterId, long adoptionId) { careTransfers.incrementAndGet(); }
+        public void reserve(long actor, long animalId) { }
+        public void releaseReservation(long actor, long animalId, String reason) { }
         public boolean followUpAvailable() { return true; }
         public void requireEligible(long applicantId) {
             eligibleChecks.incrementAndGet();
