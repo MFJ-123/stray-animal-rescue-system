@@ -7,6 +7,11 @@ export const router = createRouter({
   routes: [
     { path: '/', component: () => import('../views/HomeView.vue'), meta: { title: '项目工作台' } },
     ...businessRoutes,
+    { path: '/followup/returns', component: () => import('../views/followup/ReturnsView.vue'), meta: { title: '退养与接回' } },
+    { path: '/followup/credit', component: () => import('../views/followup/CreditView.vue'), meta: { title: '信用跟进与复核' } },
+    { path: '/operations/messages', component: () => import('../views/operations/MessagesView.vue'), meta: { title: '站内消息' } },
+    { path: '/operations/reports', component: () => import('../views/operations/ReportsView.vue'), meta: { title: '内容举报' } },
+    { path: '/operations/statistics', component: () => import('../views/operations/StatisticsView.vue'), meta: { title: '业务统计' } },
     { path: '/operations/audit', component: () => import('../views/operations/AuditView.vue'), meta: { title: '操作审计' } },
     { path: '/operations/events', component: () => import('../views/operations/EventView.vue'), meta: { title: '事件投递监控' } },
     { path: '/login', component: () => import('../views/access/LoginView.vue'), meta: { title: '注册与登录' } },
