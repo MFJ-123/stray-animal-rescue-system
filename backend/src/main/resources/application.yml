@@ -42,6 +42,9 @@ sar:
   outbox:
     enabled: ${SAR_OUTBOX_ENABLED:true}
     delay-ms: 5000
+  adoption:
+    expiry-enabled: ${SAR_ADOPTION_EXPIRY_ENABLED:true}
+    expiry-delay-ms: 60000
   attachments:
     root: ${SAR_ATTACHMENTS_ROOT:./data/attachments}
     cleanup-enabled: ${SAR_ATTACHMENTS_CLEANUP_ENABLED:true}

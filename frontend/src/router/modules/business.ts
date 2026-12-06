@@ -14,6 +14,7 @@ export const businessModules = [
 
 const moduleComponent = (path: string): RouteComponent => {
   if (path === '/access') return () => import('../../views/access/AccountView.vue')
+  if (path === '/adoption') return () => import('../../views/adoption/AdoptionView.vue')
   if (path === '/operations') return () => import('../../views/operations/OperationsView.vue')
   if (path === '/animalcare') return () => import('../../views/animalcare/AnimalListView.vue')
   if (path === '/followup') return () => import('../../views/followup/VisitsView.vue')
