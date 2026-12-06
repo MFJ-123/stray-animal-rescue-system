@@ -45,8 +45,11 @@ public class AdoptionFactsAdapter implements AdoptionFacts {
 
     @Override
     public List<Long> idsOf(long userId) {
-        return jdbc().queryForList(
+        // E 通过 List<AdoptionFacts> 组合多个提供方：返回 null 表示"本模块没有该用户的记录"，
+        // 返回空列表会被当成权威答案，挡住其他提供方（例如测试替身）。
+        var ids = jdbc().queryForList(
             "SELECT id FROM adoption WHERE applicant_id=? ORDER BY adopted_at DESC", Long.class, userId);
+        return ids.isEmpty() ? null : ids;
     }
 
     @Override

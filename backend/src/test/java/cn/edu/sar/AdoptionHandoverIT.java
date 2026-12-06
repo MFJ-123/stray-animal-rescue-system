@@ -16,7 +16,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import cn.edu.sar.domain.followup.VisitService;
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doThrow;
 
 /**
  * 使用真实 C4 与 C6 服务的联调测试：
@@ -32,6 +37,7 @@ class AdoptionHandoverIT {
     @Autowired AccessRepository accounts;
     @Autowired AdoptionRepository repo;
     @Autowired TestClock clock;
+    @MockitoSpyBean VisitService visits;
 
     long admin;
 
@@ -109,15 +115,13 @@ class AdoptionHandoverIT {
         var applicant = applicant();
         String handoverId = readyToHandover(animalId, applicant);
         var handover = repo.handover(num(handoverId), false);
+        long visitsBefore = count("SELECT COUNT(*) FROM visit");
 
-        // 让 E 建回访失败：把 visit 表临时改名，模拟依赖不可用
-        repo.jdbc().execute("RENAME TABLE visit TO visit_backup_test");
-        try {
-            assertThatThrownBy(() -> adoptions.confirmHandover(admin, num(handoverId), handover.version(), key()))
-                .isInstanceOf(RuntimeException.class);
-        } finally {
-            repo.jdbc().execute("RENAME TABLE visit_backup_test TO visit");
-        }
+        // 只让本用例的 E 服务失败，不动数据库结构，避免影响同一轮的其他 IT
+        doThrow(new IllegalStateException("E 不可用")).when(visits).createVisits(anyLong(), any(), any());
+
+        assertThatThrownBy(() -> adoptions.confirmHandover(admin, num(handoverId), handover.version(), key()))
+            .isInstanceOf(IllegalStateException.class);
 
         // D 与 C 的写入都应回滚
         assertThat(count("SELECT COUNT(*) FROM adoption WHERE animal_id=?", animalId)).isZero();
@@ -127,7 +131,7 @@ class AdoptionHandoverIT {
             .isEqualTo(1);
         assertThat(count("SELECT COUNT(*) FROM adoption_handover WHERE id=? AND state='PENDING'", num(handoverId)))
             .isEqualTo(1);
-        assertThat(count("SELECT COUNT(*) FROM visit WHERE adoption_id=?", 0)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM visit")).isEqualTo(visitsBefore);
     }
 
     static class TestClock extends Clock {
