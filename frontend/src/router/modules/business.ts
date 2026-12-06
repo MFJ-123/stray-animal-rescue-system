@@ -1,4 +1,5 @@
-import type { RouteRecordRaw } from 'vue-router'
+import type { RouteComponent, RouteRecordRaw } from 'vue-router'
+import { rescueRoutes } from './rescue'
 
 // 各模块在此目录添加自己的路由文件。当前页面只介绍分工，不提供未实现的业务操作。
 export const businessModules = [
@@ -11,16 +12,18 @@ export const businessModules = [
   { path: '/operations', title: '消息与运营', owner: 'A / E', number: '07', description: '消息、举报、统计及操作追溯。' },
 ] as const
 
-const moduleComponent = (path: string) => {
+const moduleComponent = (path: string): RouteComponent => {
   if (path === '/access') return () => import('../../views/access/AccountView.vue')
   if (path === '/adoption') return () => import('../../views/adoption/AdoptionView.vue')
   if (path === '/operations') return () => import('../../views/operations/OperationsView.vue')
   if (path === '/animalcare') return () => import('../../views/animalcare/AnimalListView.vue')
+  if (path === '/followup') return () => import('../../views/followup/VisitsView.vue')
   return () => import('../../views/ModuleView.vue')
 }
 
 export const businessRoutes: RouteRecordRaw[] = [
-  ...businessModules.map(module => ({
+  ...rescueRoutes,
+  ...businessModules.filter(module => module.path !== '/clue' && module.path !== '/rescue').map(module => ({
     path: module.path,
     component: moduleComponent(module.path),
     meta: { ...module },
