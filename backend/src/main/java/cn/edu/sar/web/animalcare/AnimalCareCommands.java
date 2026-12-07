@@ -15,6 +15,7 @@ public final class AnimalCareCommands {
         @Pattern(regexp = "MALE|FEMALE|UNKNOWN") String sex,
         LocalDate birthDate,
         @Size(max = 80) String ageEstimate,
+        @Size(max = 32) String region,
         @NotBlank @Size(min = 2, max = 500) String traits,
         @NotBlank @Size(min = 2, max = 200) String source,
         @Positive Long taskId,

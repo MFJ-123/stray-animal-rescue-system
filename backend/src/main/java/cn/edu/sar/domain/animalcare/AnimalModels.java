@@ -20,7 +20,13 @@ public final class AnimalModels {
                          Publication publication) {}
 
     public record CareLog(String id, String animalId, String authorId, String authorName, String date,
-                          String kind, String detail, String source, String replacesId, Instant createdAt) {}
+                          String kind, String detail, String source, String replacesId, Instant createdAt,
+                          List<String> attachmentIds) {
+        public CareLog(String id, String animalId, String authorId, String authorName, String date,
+                       String kind, String detail, String source, String replacesId, Instant createdAt) {
+            this(id, animalId, authorId, authorName, date, kind, detail, source, replacesId, createdAt, List.of());
+        }
+    }
 
     public record CareTransfer(String id, String animalId, String fromId, String fromName, String toId,
                                String toName, String state, Instant fromAt, Instant toAt, String reason,

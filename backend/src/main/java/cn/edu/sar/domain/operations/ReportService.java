@@ -29,6 +29,8 @@ public class ReportService {
     public FollowUpRepository.Report submit(long actor, String objectType, long objectId, String kind, String detail, String requestId) {
         if (objectType == null || !objectType.matches("[A-Z][A-Z0-9_]{0,31}") || objectId <= 0 || !KINDS.contains(kind))
             throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", "举报对象或类别无效");
+        if (visibility.stream().noneMatch(provider -> provider.isPublic(objectType, objectId)))
+            throw new BusinessException(HttpStatus.NOT_FOUND, "PUBLIC_CONTENT_NOT_FOUND", "只能举报当前公开的线索或领养页面");
         long id = repo.insertReport(actor, objectType, objectId, kind, detail, clock.instant());
         audits.append(new AuditWriter.Change(actor, "OPERATIONS", "REPORT", id, "REPORT_SUBMITTED", "NONE", "PENDING", detail, requestId));
         events.append("REPORT:" + id + ":SUBMITTED", "REPORT_SUBMITTED", "REPORT", id, Map.of(

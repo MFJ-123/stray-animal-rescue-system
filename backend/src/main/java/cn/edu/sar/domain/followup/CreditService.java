@@ -11,6 +11,7 @@ import cn.edu.sar.persistence.followup.FollowUpRepository;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.*;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,21 +19,24 @@ import org.springframework.transaction.annotation.Transactional;
 /** 信用事件与资格决定、复核（SAR-SYS-0035）。同一核实事实只登记一次，第二次限制转人工复核。 */
 @Service
 public class CreditService {
+    public record EligibilityLimited(long userId, long actor, String requestId) {}
     private final FollowUpRepository repo;
     private final AccessRepository accounts;
     private final CurrentAccess access;
     private final Clock clock;
     private final AuditWriter audits;
     private final OutboxService events;
+    private final ApplicationEventPublisher domainEvents;
     public CreditService(FollowUpRepository repo, AccessRepository accounts, CurrentAccess access, Clock clock,
-                         AuditWriter audits, OutboxService events) {
+                         AuditWriter audits, OutboxService events, ApplicationEventPublisher domainEvents) {
         this.repo = repo; this.accounts = accounts; this.access = access; this.clock = clock; this.audits = audits; this.events = events;
+        this.domainEvents = domainEvents;
     }
     @Transactional
     public CreditDecision decide(long actor, long userId, long animalId, long adoptionId, String sourceType, long sourceId,
                                  String basis, String decision, long expectedVersion, String requestId) {
         access.requireRole(actor, "ADOPTION_ADMIN");
-        Account user = accounts.find(userId, false);
+        Account user = accounts.find(userId, true);
         if (user == null) throw new BusinessException(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND", "账户不存在");
         Versions.require(expectedVersion, user.version());
         if (!Set.of("LIMITED", "CLEARED").contains(decision)) throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", "决定只能是限制或解除");
@@ -47,6 +51,7 @@ public class CreditService {
         boolean second = decision.equals("LIMITED") && repo.countLimited(userId) >= 1;
         String state = second ? "REVIEW" : decision;
         long id = repo.insertDecision(eventId, userId, actor, null, state, basis, now);
+        if (state.equals("LIMITED")) domainEvents.publishEvent(new EligibilityLimited(userId, actor, requestId));
         audits.append(new AuditWriter.Change(actor, "FOLLOWUP", "USER", userId, "CREDIT_DECISION_" + state, "NONE", state, basis, requestId));
         events.append("CREDIT:" + id + ":" + state, "CREDIT_DECISION", "USER", userId, Map.of(
             "decisionId", Long.toString(id), "eventId", Long.toString(eventId), "userId", Long.toString(userId), "decision", state));
@@ -74,6 +79,9 @@ public class CreditService {
             return decorated(repo.decision(reviewId, false));
         }
         access.requireRole(actor, "ADOPTION_ADMIN");
+        CreditDecision preview = repo.decision(decisionId, false);
+        if (preview == null) throw new BusinessException(HttpStatus.NOT_FOUND, "DECISION_NOT_FOUND", "决定不存在");
+        Account user = accounts.find(preview.userId(), true);
         CreditDecision parent = repo.decision(decisionId, true);
         if (parent == null) throw new BusinessException(HttpStatus.NOT_FOUND, "DECISION_NOT_FOUND", "决定不存在");
         if (!parent.state().equals("REVIEW")) throw new BusinessException(HttpStatus.CONFLICT, "DECISION_STATE", "该决定不在待复核状态");
@@ -82,10 +90,10 @@ public class CreditService {
             .anyMatch(value -> value.parentId() != null && value.parentId() == parent.id()
                 && Set.of("LIMITED", "CLEARED").contains(value.state()));
         if (decided) throw new BusinessException(HttpStatus.CONFLICT, "REVIEW_ALREADY_DECIDED", "该复核已有最终结论，请刷新查看");
-        Account user = accounts.find(parent.userId(), true);
         if (user == null) throw new BusinessException(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND", "账户不存在");
         Versions.require(expectedVersion, user.version());
         long id = repo.insertDecision(parent.eventId(), parent.userId(), actor, parent.id(), target, reason, clock.instant());
+        if (target.equals("LIMITED")) domainEvents.publishEvent(new EligibilityLimited(parent.userId(), actor, requestId));
         audits.append(new AuditWriter.Change(actor, "FOLLOWUP", "USER", parent.userId(), "CREDIT_REVIEWED", "REVIEW", target, reason, requestId));
         events.append("CREDIT:" + id + ":" + target, "CREDIT_DECISION", "USER", parent.userId(), Map.of(
             "decisionId", Long.toString(id), "eventId", Long.toString(parent.eventId()), "userId", Long.toString(parent.userId()), "decision", target));
@@ -103,8 +111,10 @@ public class CreditService {
      * 领养前置校验：受限账户直接拒绝，错误码 APPLICANT_LIMITED（409），与“越权”区分开。
      * 需要自行组装提示时改用 {@link #isLimited(long)}。
      */
+    @Transactional
     public void requireEligible(long userId) {
-        if (isLimited(userId)) {
+        accounts.find(userId, true);
+        if (repo.hasUnresolvedLimitForUpdate(userId)) {
             throw new BusinessException(HttpStatus.CONFLICT, "APPLICANT_LIMITED", "该账户存在未解除的信用限制，暂不能办理领养");
         }
     }

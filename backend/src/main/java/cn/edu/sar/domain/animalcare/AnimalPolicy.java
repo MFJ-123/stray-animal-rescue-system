@@ -38,7 +38,7 @@ public class AnimalPolicy implements ObjectPolicy {
                 if (keeper) yield new Decision(true, KEEPER_FIELDS);
                 yield Decision.deny();
             }
-            case "READ_PUBLIC" -> animal.state().equals("AVAILABLE") && !animal.deathConfirmed()
+            case "READ_PUBLIC" -> animal.state().equals("AVAILABLE") && !animal.deathConfirmed() && !animals.reportHidden(id)
                 ? new Decision(true, PUBLIC_FIELDS) : Decision.deny();
             case "MANAGE" -> rescue ? new Decision(true, ADMIN_FIELDS) : Decision.deny();
             case "CARE" -> rescue || keeper ? new Decision(true, ADMIN_FIELDS) : Decision.deny();

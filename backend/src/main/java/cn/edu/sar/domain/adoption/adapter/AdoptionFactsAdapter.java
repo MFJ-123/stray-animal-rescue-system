@@ -32,8 +32,18 @@ public class AdoptionFactsAdapter implements AdoptionFacts {
 
     @Override
     public Adoption find(long adoptionId) {
+        return find(adoptionId, false);
+    }
+
+    @Override
+    public Adoption lock(long adoptionId) {
+        return find(adoptionId, true);
+    }
+
+    private Adoption find(long adoptionId, boolean lock) {
         var rows = jdbc().query(
-            "SELECT id, animal_id, applicant_id, adopted_at, ended_at, end_reason FROM adoption WHERE id=?",
+            "SELECT id, animal_id, applicant_id, adopted_at, ended_at, end_reason FROM adoption WHERE id=?"
+                + (lock ? " FOR UPDATE" : ""),
             (r, n) -> new Object[]{
                 r.getLong("id"), r.getLong("animal_id"), r.getLong("applicant_id"),
                 r.getTimestamp("adopted_at").toInstant(),

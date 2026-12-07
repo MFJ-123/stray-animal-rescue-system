@@ -15,6 +15,14 @@ public class TaskAnimalRepository {
 
     private final JdbcClient jdbc;
 
+    public List<Long> openTaskIds(long animalId) {
+        return jdbc.sql("""
+            SELECT t.id FROM rescue_task t JOIN task_animal a ON a.task_id=t.id
+            WHERE a.animal_id=? AND t.state IN ('OPEN','CLAIMED','IN_PROGRESS','PENDING_ACCEPTANCE')
+            ORDER BY t.id
+            """).param(animalId).query(Long.class).list();
+    }
+
     public TaskAnimalRepository(JdbcClient jdbc) { this.jdbc = jdbc; }
 
     public List<Long> findAnimalIds(long taskId) {

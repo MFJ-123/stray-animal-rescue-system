@@ -31,6 +31,10 @@ import static org.mockito.Mockito.doThrow;
 class AdoptionHandoverIT {
     static final String PASSWORD = "FixtureOnly123";
 
+    @Autowired cn.edu.sar.domain.followup.ReturnService returns;
+    @Autowired cn.edu.sar.domain.operations.ReportService reports;
+    @Autowired cn.edu.sar.domain.operations.StatisticsService stats;
+    @Autowired cn.edu.sar.domain.clue.ClueService clues;
     @Autowired AdoptionService adoptions;
     @Autowired AnimalCareService animals;
     @Autowired AccessService access;
@@ -132,6 +136,73 @@ class AdoptionHandoverIT {
         assertThat(count("SELECT COUNT(*) FROM adoption_handover WHERE id=? AND state='PENDING'", num(handoverId)))
             .isEqualTo(1);
         assertThat(count("SELECT COUNT(*) FROM visit")).isEqualTo(visitsBefore);
+    }
+
+    @Test void receivedReturnEndsAdoptionAndRestoresCare() {
+        long animalId = publishedAnimal();
+        var owner = applicant();
+        long ownerId = num(owner.id()), keeper = num(applicant().id());
+        assertThat(returns.list(ownerId, null, 1, 10).total()).isZero();
+        long handover = num(readyToHandover(animalId, owner));
+        adoptions.confirmHandover(admin, handover, repo.handover(handover, false).version(), key());
+        long adoptionId = count("SELECT id FROM adoption WHERE animal_id=?", animalId);
+        var pending = returns.request(ownerId, adoptionId, "搬迁后无法继续照护", key());
+        assertThat(count("SELECT COUNT(*) FROM adoption WHERE id=? AND ended_at IS NULL", adoptionId)).isOne();
+        var receipt = returns.receive(admin, pending.id(), keeper, "已到站核实接收", pending.version(), key());
+        assertThat(receipt.unresolvedVisits()).isEqualTo("CANCELLED");
+        assertThat(count("SELECT COUNT(*) FROM animal WHERE id=? AND state='CARE' AND keeper_id=?", animalId, keeper)).isOne();
+        assertThat(count("SELECT COUNT(*) FROM adoption WHERE id=? AND ended_at IS NOT NULL AND end_reason='RETURNED'", adoptionId)).isOne();
+        assertThat(count("SELECT COUNT(*) FROM visit WHERE adoption_id=? AND state='CANCELLED'", adoptionId)).isEqualTo(3);
+        assertThat(returns.history(admin, null, adoptionId, null, null, 1, 10).items())
+            .anyMatch(entry -> entry.adoptionId() == adoptionId && entry.endedAt() != null);
+    }
+
+    private long publicClue(String region, LocalDateTime submitted) {
+        String description = key();
+        repo.jdbc().update("""
+            INSERT INTO clue(reporter_id,type_id,region,detail_location,found_at,description,state,
+                public_summary,public_fields,published_at,created_at,updated_at)
+            SELECT ?,id,?,'站点',UTC_TIMESTAMP(),?,'VERIFIED','已核实',JSON_ARRAY('publicSummary'),
+                UTC_TIMESTAMP(),?,UTC_TIMESTAMP() FROM animal_type WHERE code='CAT'
+            """, admin, region, description, submitted);
+        return count("SELECT id FROM clue WHERE description=?", description);
+    }
+
+    @Test void clueStatsCountSubmissionDayAndExportSameTotal() {
+        String region = key().substring(0, 16);
+        var day = LocalDate.of(2025, 4, 3);
+        publicClue(region, day.atStartOfDay());
+        publicClue(region, day.atTime(23, 59, 59));
+        publicClue(region, day.plusDays(1).atStartOfDay());
+        publicClue(region + "B", day.atTime(12, 0));
+        assertThat(stats.summary(day, day, "CLUE", region).rows()).singleElement()
+            .satisfies(row -> assertThat(row.value()).isEqualTo(2));
+        assertThat(stats.exportCsv(day, day, "CLUE", region)).endsWith("CLUE,CLUE_SUBMITTED,2\n");
+    }
+
+    @Test void hidingReportRemovesPublicContentAndPreservesRecords() {
+        long animalId = publishedAnimal();
+        long clueId = publicClue("举报测试", LocalDateTime.now(clock));
+        long reporter = num(applicant().id());
+        animals.publicDetail(animalId);
+        clues.publicDetail(clueId);
+        long before = animals.publicList(null, "", 1, 1).total();
+        var filter = new cn.edu.sar.persistence.clue.ClueRepository.PublicFilter(null, null, null, null,
+            cn.edu.sar.persistence.clue.ClueRepository.PublicSort.PUBLISHED, 1, 1);
+        long clueCount = clues.publicList(filter).total();
+        for (String type : List.of("ANIMAL", "CLUE")) {
+            long target = type.equals("ANIMAL") ? animalId : clueId;
+            var report = reports.submit(reporter, type, target, "PRIVACY", "公开内容涉及个人信息", key());
+            reports.resolve(admin, report.id(), "HIDE", "已核实，停止公开展示", report.version(), key());
+            assertThat(reports.find(report.id()).resolution()).isEqualTo("HIDE");
+            assertThat(count("SELECT COUNT(*) FROM audit_log WHERE object_type='REPORT' AND object_id=? AND action='REPORT_RESOLVED'", report.id())).isOne();
+        }
+        assertThat(animals.publicList(null, "", 1, 1).total()).isEqualTo(before - 1);
+        assertThat(clues.publicList(filter).total()).isEqualTo(clueCount - 1);
+        assertThatThrownBy(() -> animals.publicDetail(animalId)).isInstanceOf(cn.edu.sar.common.api.BusinessException.class);
+        assertThatThrownBy(() -> clues.publicDetail(clueId)).isInstanceOf(cn.edu.sar.common.api.BusinessException.class);
+        assertThat(animals.detail(admin, animalId)).isNotEmpty();
+        assertThat(count("SELECT COUNT(*) FROM clue WHERE id=? AND state='VERIFIED'", clueId)).isOne();
     }
 
     static class TestClock extends Clock {

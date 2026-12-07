@@ -1,5 +1,6 @@
 package cn.edu.sar.domain.animalcare;
 
+import cn.edu.sar.domain.followup.AnimalCareFacts;
 import cn.edu.sar.common.api.BusinessException;
 import cn.edu.sar.common.api.Versions;
 import cn.edu.sar.common.command.IdempotencyService;
@@ -23,7 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** C4 动物档案与照护。所有写入在同一事务内完成业务、审计与待投递事件。 */
 @Service
-public class AnimalCareService {
+public class AnimalCareService implements AnimalCareFacts {
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final Set<String> STATES = Set.of("CARE", "AVAILABLE", "RESERVED", "ADOPTED", "PAUSED", "ARCHIVED");
     private final AnimalRepository animals;
@@ -75,7 +76,15 @@ public class AnimalCareService {
     public CreateResult create(long actor, Long typeId, String name, String sex, LocalDate birthDate,
                                String ageEstimate, String traits, String source, Long taskId, Long keeperId,
                                List<String> attachmentIds, String requestKey) {
+        return create(actor, typeId, name, sex, birthDate, ageEstimate, traits, source, taskId, keeperId,
+            attachmentIds, null, requestKey);
+    }
+
+    public CreateResult create(long actor, Long typeId, String name, String sex, LocalDate birthDate,
+                               String ageEstimate, String traits, String source, Long taskId, Long keeperId,
+                               List<String> attachmentIds, String region, String requestKey) {
         List<Long> photos = files.parseIds(attachmentIds);
+        String cleanRegion = optional(region, 32, "公开区域");
         var payload = new LinkedHashMap<String, Object>();
         payload.put("typeId", typeId); payload.put("name", name == null ? "" : name); payload.put("sex", sex);
         payload.put("birthDate", birthDate == null ? "" : birthDate.toString());
@@ -83,14 +92,16 @@ public class AnimalCareService {
         payload.put("traits", traits == null ? "" : traits);
         payload.put("source", source); payload.put("taskId", taskId); payload.put("keeperId", keeperId);
         payload.put("attachmentIds", attachmentIds);
+        if (!cleanRegion.isBlank()) payload.put("region", cleanRegion);
         return commands.execute(actor, "ANIMAL.CREATE.V1", requestKey, payload, CreateResult.class,
             () -> access.requireRole(actor, "RESCUE_ADMIN"),
-            () -> doCreate(actor, typeId, name, sex, birthDate, ageEstimate, traits, source, taskId, keeperId, photos));
+            () -> doCreate(actor, typeId, name, sex, birthDate, ageEstimate, traits, source, taskId, keeperId, photos, cleanRegion));
     }
 
     @Transactional
     protected CreateResult doCreate(long actor, Long typeId, String name, String sex, LocalDate birthDate,
-                                    String ageEstimate, String traits, String source, Long taskId, Long keeperId, List<Long> photos) {
+                                    String ageEstimate, String traits, String source, Long taskId, Long keeperId,
+                                    List<Long> photos, String region) {
         access.requireRole(actor, "RESCUE_ADMIN");
         if (typeId == null || animals.type(typeId) == null) throw invalid("请选择有效的动物类型");
         if (photos.size() < 1 || photos.size() > AttachmentService.MAX_PHOTOS) throw invalid("建档需要 1 至 6 张照片");
@@ -107,6 +118,7 @@ public class AnimalCareService {
         requireKeeper(keeperId);
         Instant now = clock.instant();
         long id = animals.insertAnimal(typeId, keeperId, cleanName, cleanSex, birthDate, cleanAge, cleanTraits, cleanSource, now);
+        if (!region.isBlank()) animals.setPublicRegion(id, region);
         files.bind(actor, photos, "ANIMAL", id);
         long audit = audits.append(new AuditWriter.Change(actor, "ANIMALCARE", "ANIMAL", id, "ANIMAL_CREATED",
             "", "CARE", "救助管理员建立动物档案", requestId()));
@@ -133,6 +145,7 @@ public class AnimalCareService {
                 if (!tasks.available()) throw moduleUnavailable("救助任务");
                 Animal animal = locked(animalId);
                 if (animal.state().equals("ARCHIVED")) throw conflict("ANIMAL_ARCHIVED", "已归档动物不能再关联任务");
+                if (animal.deathConfirmed()) throw conflict("ANIMAL_DEATH_CONFIRMED", "已确认死亡的动物不能再关联任务");
                 Versions.require(expectedVersion, animal.version());
                 tasks.link(taskId, animalId);
                 long audit = audits.append(new AuditWriter.Change(actor, "ANIMALCARE", "ANIMAL", animalId,
@@ -465,8 +478,7 @@ public class AnimalCareService {
         List<Blocker> blockers = new ArrayList<>();
         if (animal.state().equals("ADOPTED")) {
             if (adoption.available()) {
-                try { adoption.endAdoptionOnDeath(animalId, "DEATH_CONFIRMED"); }
-                catch (BusinessException unavailable) { blockers.add(new Blocker("MODULE", "ADOPTION", "领养模块暂不可用，无法结束当前领养")); }
+                adoption.endAdoptionOnDeath(animalId, "DEATH_CONFIRMED");
             } else blockers.add(new Blocker("MODULE", "ADOPTION", "领养模块尚未接入，无法结束当前领养"));
         }
         blockers.addAll(blockers(animalId));
@@ -537,12 +549,18 @@ public class AnimalCareService {
     }
 
     public Page<Map<String, Object>> publicList(Long typeId, String keyword, int page, int size) {
+        return publicList(typeId, keyword, null, null, "PUBLISHED", page, size);
+    }
+
+    public Page<Map<String, Object>> publicList(Long typeId, String keyword, String region, String state, String sort,
+                                                int page, int size) {
         if (typeId != null && animals.type(typeId) == null) throw invalid("动物类型不存在");
         String clean = keyword == null ? "" : keyword.strip();
         int safeSize = Math.min(Math.max(size, 1), 50), safePage = Math.max(page, 1);
-        var items = animals.publicList(typeId, clean, (safePage - 1) * safeSize, safeSize)
+        String cleanRegion = optional(region, 32, "公开区域");
+        var items = animals.publicList(typeId, clean, cleanRegion, state, sort, (safePage - 1) * safeSize, safeSize)
             .stream().map(this::publicSummary).toList();
-        long total = animals.publicCount(typeId, clean);
+        long total = animals.publicCount(typeId, clean, cleanRegion, state);
         return new Page<>(items, total, safePage, safeSize);
     }
 
@@ -699,6 +717,7 @@ public class AnimalCareService {
     }
 
     /** E 实际接回退养动物时调用：恢复照护中并指定新照护人。 */
+    @Override
     @Transactional
     public void resumeCareAfterReturn(long actor, long animalId, long keeperId, long returnId) {
         requireKeeper(keeperId);

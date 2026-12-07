@@ -1,5 +1,6 @@
 package cn.edu.sar.persistence.animalcare;
 
+import cn.edu.sar.domain.operations.VisibilityFacts;
 import cn.edu.sar.domain.animalcare.AnimalModels.*;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -14,7 +15,7 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
 @Repository
-public class AnimalRepository {
+public class AnimalRepository implements VisibilityFacts {
     public static final String BASE = "SELECT a.*,t.code AS type_code,t.name AS type_name,k.nickname AS keeper_name "
         + "FROM animal a JOIN animal_type t ON t.id=a.type_id LEFT JOIN account k ON k.id=a.keeper_id ";
     private final JdbcTemplate jdbc;
@@ -114,21 +115,66 @@ public class AnimalRepository {
         return value == null ? 0 : value;
     }
     /** 公开列表与公开详情使用同一可见条件：可申请且未确认死亡。 */
+    public void setPublicRegion(long id, String region) {
+        jdbc.update("UPDATE animal SET public_region=? WHERE id=?", region, id);
+    }
+
     public List<Animal> publicList(Long typeId, String keyword, int offset, int limit) {
+        return publicList(typeId, keyword, null, null, "PUBLISHED", offset, limit);
+    }
+
+    public List<Animal> publicList(Long typeId, String keyword, String region, String state, String sort, int offset, int limit) {
         var args = new ArrayList<Object>();
-        String where = publicWhere(typeId, keyword, args);
+        String where = publicWhere(typeId, keyword, region, state, args);
+        String order = "UPDATED".equals(sort) ? "a.updated_at" :
+            "(SELECT MAX(v.published_at) FROM terms_version v WHERE v.animal_id=a.id)";
         args.add(limit); args.add(offset);
-        return jdbc.query(BASE + where + " ORDER BY a.id DESC LIMIT ? OFFSET ?", animals, args.toArray());
+        return jdbc.query(BASE + where + " ORDER BY " + order + " DESC, a.id DESC LIMIT ? OFFSET ?", animals, args.toArray());
     }
     public long publicCount(Long typeId, String keyword) {
+        return publicCount(typeId, keyword, null, null);
+    }
+    public long publicCount(Long typeId, String keyword, String region, String state) {
         var args = new ArrayList<Object>();
-        String where = publicWhere(typeId, keyword, args);
+        String where = publicWhere(typeId, keyword, region, state, args);
         Long value = jdbc.queryForObject("SELECT COUNT(*) FROM animal a " + where, Long.class, args.toArray());
         return value == null ? 0 : value;
     }
-    private String publicWhere(Long typeId, String keyword, List<Object> args) {
-        var sql = new StringBuilder("WHERE a.state='AVAILABLE' AND a.death_confirmed=FALSE ");
+    public boolean reportHidden(long id) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+            "SELECT EXISTS(SELECT 1 FROM animal WHERE id=? AND report_hidden=TRUE)", Boolean.class, id));
+    }
+
+    @Override
+    public boolean isPublic(String type, long id) {
+        if (!"ANIMAL".equals(type)) return false;
+        String where = publicWhere(null, null, null, null, List.of());
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS(SELECT 1 FROM animal a "
+            + where + " AND a.id=?)", Boolean.class, id));
+    }
+
+    @Override
+    public boolean hide(String type, long id, long reportId, String reason) {
+        if (!"ANIMAL".equals(type)) return false;
+        return jdbc.update("UPDATE animal SET report_hidden=TRUE WHERE id=?", id) > 0 || reportHidden(id);
+    }
+
+    private String publicWhere(Long typeId, String keyword, String region, String state, List<Object> args) {
+        var sql = new StringBuilder("WHERE a.state='AVAILABLE' AND a.death_confirmed=FALSE AND a.report_hidden=FALSE ");
+        if (state != null && !state.isBlank()) { sql.append("AND a.state=? "); args.add(state); }
         if (typeId != null) { sql.append("AND a.type_id=? "); args.add(typeId); }
+        if (region != null && !region.isBlank()) {
+            sql.append("""
+                AND (a.public_region=? OR (a.public_region IS NULL AND EXISTS (
+                    SELECT 1 FROM task_animal ta JOIN rescue_task t ON t.id=ta.task_id
+                    JOIN clue c ON c.id=t.clue_id
+                    WHERE ta.animal_id=a.id AND c.region=?
+                    AND c.published_at IS NOT NULL AND c.report_hidden=FALSE
+                    AND JSON_CONTAINS(c.public_fields, JSON_QUOTE('region'))
+                )))
+                """);
+            args.add(region); args.add(region);
+        }
         if (keyword != null && !keyword.isBlank()) {
             sql.append("AND (a.name LIKE ? OR a.traits LIKE ?) ");
             args.add("%" + keyword + "%"); args.add("%" + keyword + "%");
@@ -159,10 +205,17 @@ public class AnimalRepository {
             .stream().findFirst().orElse(null);
     }
     public List<CareLog> careLogs(long animalId) {
-        return jdbc.query("SELECT c.*,a.nickname FROM care_log c JOIN account a ON a.id=c.author_id WHERE c.animal_id=? ORDER BY c.occurred_on,c.id",
+        return jdbc.query("""
+            SELECT c.*,a.nickname,
+                (SELECT GROUP_CONCAT(f.id ORDER BY f.id) FROM attachment f
+                 WHERE f.object_type='CARE_LOG' AND f.object_id=c.id) AS attachment_ids
+            FROM care_log c JOIN account a ON a.id=c.author_id
+            WHERE c.animal_id=? ORDER BY c.occurred_on,c.id
+            """,
             (r, n) -> new CareLog(r.getString("id"), r.getString("animal_id"), r.getString("author_id"), r.getString("nickname"),
                 r.getDate("occurred_on").toLocalDate().toString(), r.getString("kind"), r.getString("detail"), r.getString("source"),
-                r.getString("replaces_id"), instant(r.getObject("created_at", LocalDateTime.class))), animalId);
+                r.getString("replaces_id"), instant(r.getObject("created_at", LocalDateTime.class)),
+                split(r.getString("attachment_ids"))), animalId);
     }
 
     public long insertTransfer(long animalId, long from, long to, Instant now) {
@@ -247,6 +300,6 @@ public class AnimalRepository {
             + "AND state IN ('CARE','AVAILABLE','PAUSED','RESERVED') ORDER BY id", Long.class, keeper);
     }
     public List<Long> availableAnimalIds() {
-        return jdbc.queryForList("SELECT id FROM animal WHERE state='AVAILABLE' AND death_confirmed=FALSE ORDER BY id", Long.class);
+        return jdbc.queryForList("SELECT id FROM animal WHERE state='AVAILABLE' AND death_confirmed=FALSE AND report_hidden=FALSE ORDER BY id", Long.class);
     }
 }

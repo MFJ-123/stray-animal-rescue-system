@@ -240,6 +240,9 @@ onMounted(async () => { await load(); await loadVolunteers() })
               <p class="preserve-text">{{ log.detail }}</p>
               <p v-if="log.source" class="source">资料来源：{{ log.source }}</p>
               <p v-if="log.replacesId" class="source">更正了记录 #{{ log.replacesId }}</p>
+              <p v-for="(attachmentId, index) in log.attachmentIds" :key="attachmentId">
+                <a :href="photoUrl(attachmentId)" target="_blank" rel="noopener">查看附件 {{ index + 1 }}</a>
+              </p>
             </li>
           </ul>
           <form v-if="!isDead && !isArchived" class="sub-form" @submit.prevent="saveCare">

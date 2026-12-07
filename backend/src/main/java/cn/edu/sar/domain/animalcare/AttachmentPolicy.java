@@ -49,7 +49,7 @@ public class AttachmentPolicy implements ObjectPolicy {
             }
             case "READ_PUBLIC" -> {
                 if (!attachment.publicCopy() || animal == null || !animal.state().equals("AVAILABLE")
-                    || animal.deathConfirmed()) yield Decision.deny();
+                    || animal.deathConfirmed() || animals.reportHidden(animal.id())) yield Decision.deny();
                 Publication publication = animals.publication(animal.id());
                 yield publication != null && publication.publicPhotoIds().contains(attachment.id())
                     ? new Decision(true, FIELDS) : Decision.deny();

@@ -4,11 +4,12 @@ import cn.edu.sar.domain.adoption.AdoptionModels.ApplicationRow;
 import cn.edu.sar.domain.adoption.AdoptionModels.ReservationRow;
 import cn.edu.sar.domain.animalcare.AnimalModels.Blocker;
 import cn.edu.sar.domain.animalcare.AnimalCarePorts.AdoptionModulePort;
+import cn.edu.sar.domain.followup.AdoptionFacts.EndedByDeath;
 import cn.edu.sar.persistence.adoption.AdoptionRepository;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,10 +22,12 @@ public class AdoptionModuleAdapter implements AdoptionModulePort {
 
     private final AdoptionRepository repo;
     private final Clock clock;
+    private final ApplicationEventPublisher events;
 
-    public AdoptionModuleAdapter(AdoptionRepository repo, Clock clock) {
+    public AdoptionModuleAdapter(AdoptionRepository repo, Clock clock, ApplicationEventPublisher events) {
         this.repo = repo;
         this.clock = clock;
+        this.events = events;
     }
 
     @Override
@@ -53,7 +56,7 @@ public class AdoptionModuleAdapter implements AdoptionModulePort {
     public void releaseReservation(long animalId, String reason) {
         ReservationRow reservation = repo.activeReservation(animalId);
         if (reservation == null) return;
-        repo.releaseReservation(reservation.id(), reason, clock.instant());
+        repo.releaseReservation(reservation.id(), "ADMIN_RELEASED", clock.instant());
         repo.cancelHandover(reservation.id());
         ApplicationRow application = repo.application(reservation.applicationId(), true);
         if (application != null && "RESERVED".equals(application.state())) {
@@ -65,13 +68,17 @@ public class AdoptionModuleAdapter implements AdoptionModulePort {
     @Override
     @Transactional
     public void endAdoptionOnDeath(long animalId, String basis) {
-        int updated = repo.jdbc().update(
+        var ids = repo.jdbc().queryForList(
+            "SELECT id FROM adoption WHERE animal_id=? AND adoption_key='ACTIVE' FOR UPDATE", Long.class, animalId);
+        if (ids.isEmpty()) return;
+        long adoptionId = ids.get(0);
+        repo.jdbc().update(
             "UPDATE adoption SET adoption_key=NULL, ended_at=?, end_reason='DECEASED', version=version+1 "
-                + "WHERE animal_id=? AND adoption_key='ACTIVE'", clock.instant(), animalId);
-        if (updated == 0) return;
+                + "WHERE id=?", cn.edu.sar.persistence.access.AccessRepository.at(clock.instant()), adoptionId);
         repo.jdbc().update(
             "UPDATE adoption_application SET state='TERMINATED', decision_note=?, version=version+1, updated_at=? "
                 + "WHERE animal_id=? AND state IN ('SUBMITTED','UNDER_REVIEW','RESERVED')",
-            "DEATH_CONFIRMED", clock.instant(), animalId);
+            basis, cn.edu.sar.persistence.access.AccessRepository.at(clock.instant()), animalId);
+        events.publishEvent(new EndedByDeath(adoptionId));
     }
 }

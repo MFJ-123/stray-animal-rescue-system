@@ -1,0 +1,1 @@
+ALTER TABLE animal ADD COLUMN public_region VARCHAR(32) NULL;

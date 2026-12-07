@@ -105,6 +105,14 @@ public class AdoptionRepository {
             + "WHERE id=? AND active_key='ACTIVE'", at(now), reason, id);
     }
 
+    public List<ApplicationRow> lockOpenApplications(long applicantId) {
+        return jdbc.query("""
+            SELECT * FROM adoption_application
+            WHERE applicant_id=? AND state IN ('SUBMITTED','UNDER_REVIEW','RESERVED')
+            ORDER BY animal_id,id FOR UPDATE
+            """, APP, applicantId);
+    }
+
     // ---------- 交接 ----------
     public ReservationRow activeReservation(long animalId) {
         return jdbc.query("SELECT * FROM adoption_reservation WHERE animal_id=? AND active_key='ACTIVE'", RES, animalId)

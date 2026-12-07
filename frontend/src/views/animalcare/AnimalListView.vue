@@ -19,7 +19,7 @@ const showForm = ref(false)
 const keepers = ref<User[]>([])
 const saving = ref(false)
 const formKey = ref('')
-const form = reactive({ typeId: '', name: '', sex: 'UNKNOWN', birthDate: '', ageEstimate: '', traits: '', source: '', keeperId: '' })
+const form = reactive({ typeId: '', name: '', sex: 'UNKNOWN', birthDate: '', ageEstimate: '', traits: '', source: '', region: '', keeperId: '' })
 const photoIds = ref<string[]>([])
 
 const canManage = computed(() => hasRole('RESCUE_ADMIN'))
@@ -61,12 +61,13 @@ async function submit() {
     const result = await createAnimal({
       typeId: form.typeId, name: form.name, sex: form.sex, birthDate: form.birthDate || null,
       ageEstimate: form.ageEstimate, traits: form.traits, source: form.source, keeperId: form.keeperId,
+      region: form.region,
       attachmentIds: photoIds.value,
     }, formKey.value)
     success.value = `档案 ${result.data.code} 已建立，当前状态：照护中`
     showForm.value = false
     form.typeId = ''; form.name = ''; form.sex = 'UNKNOWN'; form.birthDate = ''; form.ageEstimate = ''
-    form.traits = ''; form.source = ''; form.keeperId = ''; photoIds.value = []
+    form.traits = ''; form.source = ''; form.region = ''; form.keeperId = ''; photoIds.value = []
     page.value = 1; await load()
   } catch (failure) { error.value = errorText(failure) } finally { saving.value = false }
 }
@@ -105,6 +106,7 @@ onMounted(async () => {
       </label>
     </div>
     <label>来源<input v-model="form.source" maxlength="200" placeholder="发现地点、救助人或移交方式" /></label>
+    <label>公开区域（可选）<input v-model="form.region" maxlength="32" placeholder="填写区或街道名称" /></label>
     <label>外观与观察<textarea v-model="form.traits" rows="3" maxlength="500" placeholder="毛色、体型、性格等可见特征"></textarea></label>
     <div class="field-block">
       <span class="field-title">档案照片</span>

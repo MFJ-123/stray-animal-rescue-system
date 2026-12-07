@@ -1,5 +1,6 @@
 package cn.edu.sar.persistence.clue;
 
+import cn.edu.sar.domain.operations.VisibilityFacts;
 import static cn.edu.sar.persistence.RescueJdbcValues.*;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -21,7 +22,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Repository
-public class ClueRepository {
+public class ClueRepository implements VisibilityFacts {
     public enum State { PENDING_REVIEW, NEEDS_INFO, VERIFIED, PROCESSING, CLOSED, MERGED, WITHDRAWN, REJECTED }
     public enum PublicSort { PUBLISHED, UPDATED }
 
@@ -42,7 +43,7 @@ public class ClueRepository {
     private static final String PUBLIC_FROM = """
         FROM clue c JOIN animal_type t ON t.id = c.type_id
         WHERE c.state IN ('VERIFIED', 'PROCESSING', 'CLOSED')
-          AND c.published_at IS NOT NULL AND c.public_summary IS NOT NULL
+          AND c.report_hidden=FALSE AND c.published_at IS NOT NULL AND c.public_summary IS NOT NULL
           AND JSON_CONTAINS(c.public_fields, JSON_QUOTE('publicSummary'))
         """;
 
@@ -53,6 +54,18 @@ public class ClueRepository {
     public ClueRepository(JdbcClient jdbc, ObjectMapper json) {
         this.jdbc = jdbc;
         this.json = json;
+    }
+
+    @Override
+    public boolean isPublic(String type, long id) {
+        return "CLUE".equals(type) && findPublic(id).isPresent();
+    }
+
+    @Override
+    public boolean hide(String type, long id, long reportId, String reason) {
+        if (!"CLUE".equals(type)) return false;
+        return jdbc.sql("UPDATE clue SET report_hidden=TRUE WHERE id=?").param(id).update() > 0
+            || find(id).isPresent();
     }
 
     public Optional<Clue> find(long id) {
