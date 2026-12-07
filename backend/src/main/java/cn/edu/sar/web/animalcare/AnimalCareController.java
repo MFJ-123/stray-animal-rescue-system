@@ -26,10 +26,13 @@ public class AnimalCareController {
     @PublicRead @GetMapping("/public/animals")
     public Object publicList(@RequestParam(required = false) @Positive Long typeId,
                              @RequestParam(defaultValue = "") @Size(max = 50) String keyword,
+                             @RequestParam(defaultValue = "") @Size(max = 32) String region,
+                             @RequestParam(defaultValue = "") @Pattern(regexp = "|CARE|AVAILABLE|RESERVED|ADOPTED|PAUSED|ARCHIVED") String state,
+                             @RequestParam(defaultValue = "PUBLISHED") @Pattern(regexp = "PUBLISHED|UPDATED") String sort,
                              @RequestParam(defaultValue = "1") @Min(1) @Max(1000000) int page,
                              @RequestParam(defaultValue = "20") @Min(1) @Max(50) int pageSize,
                              HttpServletRequest request) {
-        return ok(care.publicList(typeId, keyword, page, pageSize), request);
+        return ok(care.publicList(typeId, keyword, region, state, sort, page, pageSize), request);
     }
 
     @PublicRead @GetMapping("/public/animals/{id}")
@@ -57,7 +60,7 @@ public class AnimalCareController {
     public Object create(@RequestBody @Valid CreateAnimal input, HttpServletRequest request) {
         return ok(care.create(actor(request), input.typeId(), input.name(), input.sex(), input.birthDate(),
             input.ageEstimate(), input.traits(), input.source(), input.taskId(), input.keeperId(),
-            list(input.attachmentIds()), input.requestKey()), request);
+            list(input.attachmentIds()), input.region(), input.requestKey()), request);
     }
 
     @PostMapping("/animals/{id}/photos")

@@ -60,6 +60,15 @@ class FollowUpIT {
         adoptions.adopt(adoptionId, 4200L + new Random().nextInt(999), adopter, clock.instant());
     }
 
+    private long publicAnimal() {
+        String name = suffix().substring(0, 16);
+        accounts.jdbc().update("""
+            INSERT INTO animal(type_id,name,source,state,created_at,updated_at)
+            SELECT id,?,'验收','AVAILABLE',UTC_TIMESTAMP(),UTC_TIMESTAMP() FROM animal_type WHERE code='CAT'
+            """, name);
+        return accounts.jdbc().queryForObject("SELECT id FROM animal WHERE name=?", Long.class, name);
+    }
+
     long account(String role) {
         long id = Long.parseLong(access.register("fu" + suffix().substring(0, 16), "FixtureOnly123", "回访测试").id());
         if (role != null) accounts.jdbc().update("INSERT INTO role_grant(user_id,role) VALUES(?,?)", id, role);
@@ -269,7 +278,7 @@ class FollowUpIT {
     }
 
     @Test void reportCanBeResolvedOncePerVersion() {
-        var report = reports.submit(reporter, "ANIMAL", 42L, "SPAM", "重复发布广告内容，影响浏览。", suffix());
+        var report = reports.submit(reporter, "ANIMAL", publicAnimal(), "SPAM", "重复发布广告内容，影响浏览。", suffix());
         assertThat(report.state()).isEqualTo("PENDING");
         assertThatThrownBy(() -> reports.resolve(reporter, report.id(), "KEEP", "本人尝试自处置", report.version(), suffix()))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.status().value()).isEqualTo(403));
@@ -287,7 +296,7 @@ class FollowUpIT {
         assertThat(summary.rows()).allSatisfy(row -> assertThat(row.dimension()).isEqualTo("FOLLOWUP"));
         assertThat(statistics.exportCsv(LocalDate.now(clock).minusDays(1), LocalDate.now(clock).plusDays(1), "FOLLOWUP", null))
             .startsWith("\uFEFF维度,口径,数量");
-        assertThatThrownBy(() -> statistics.summary(null, null, "CLUE", null))
+        assertThatThrownBy(() -> statistics.summary(null, null, "UNKNOWN_DIMENSION", null))
             .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.status().value()).isEqualTo(503));
     }
 
@@ -374,9 +383,9 @@ class FollowUpIT {
 
     /** 举报列表分页总数：非管理员只统计本人举报，不能拿全站条数凑分页。 */
     @Test void nonAdminReportTotalCountsOnlyOwnReports() {
-        reports.submit(reporter, "ANIMAL", 42L, "SPAM", "重复发布广告内容，影响浏览。", suffix());
-        reports.submit(reporter, "ANIMAL", 43L, "SPAM", "再次重复发布广告内容。", suffix());
-        reports.submit(other, "ANIMAL", 44L, "SPAM", "他人提交的举报内容。", suffix());
+        reports.submit(reporter, "ANIMAL", publicAnimal(), "SPAM", "重复发布广告内容，影响浏览。", suffix());
+        reports.submit(reporter, "ANIMAL", publicAnimal(), "SPAM", "再次重复发布广告内容。", suffix());
+        reports.submit(other, "ANIMAL", publicAnimal(), "SPAM", "他人提交的举报内容。", suffix());
         var mine = reports.list(reporter, "", 1, 20);
         assertThat(mine.items()).allSatisfy(item -> assertThat(item.reporterId()).isEqualTo(reporter));
         assertThat(mine.total()).as("总数与本人可见条数一致").isEqualTo(mine.items().size());

@@ -13,3 +13,5 @@ V012,V012__adoption.sql,D,V005,"adoption_application;adoption_application_review
 V013,V013__clue_public_fields.sql,B,V008,clue,待评审,共享环境待 D 排期确认
 V014,V014__visit_supplement_at.sql,E,V013,visit,待评审,共享环境待 D 排期确认
 V015,V015__visit_feedback_version.sql,E,V014,visit_feedback,待评审,共享环境待 D 排期确认
+V016,V016__report_visibility.sql,A,V015,clue;animal,举报隐藏复测,独立测试库验证；共享环境待执行
+V017,V017__animal_public_region.sql,C,V016,animal,区域筛选复测,独立 MySQL 8.0.46 验证空库和升级路径

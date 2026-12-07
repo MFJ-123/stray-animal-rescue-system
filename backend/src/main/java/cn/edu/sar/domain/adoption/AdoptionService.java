@@ -3,6 +3,7 @@ package cn.edu.sar.domain.adoption;
 import cn.edu.sar.common.api.BusinessException;
 import cn.edu.sar.common.api.Versions;
 import cn.edu.sar.domain.adoption.AdoptionModels.*;
+import cn.edu.sar.domain.followup.CreditService.EligibilityLimited;
 import cn.edu.sar.domain.operations.AuditWriter;
 import cn.edu.sar.domain.operations.OutboxService;
 import cn.edu.sar.persistence.adoption.AdoptionRepository;
@@ -11,9 +12,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 
 /**
  * C5 领养申请与交接。交接由本服务开启外层事务：先处理到期预留，再改动本包记录，
@@ -46,10 +49,10 @@ public class AdoptionService {
     // ---------------------------------------------------------------- 申请
     @Transactional
     public ApplicationView submit(long actor, long animalId, String material, String requestId) {
+        followUp.requireEligible(actor);
         requireAnimal(animalId);
         animalCare.requireAdoptable(animalId);
         // 受限用户在任何入口都不能推进：提交阶段就拒绝。
-        followUp.requireEligible(actor);
         String text = material(material);
         Instant now = clock.instant();
         long id = repo.insertApplication(animalId, actor, text, now);
@@ -100,6 +103,10 @@ public class AdoptionService {
     @Transactional
     public ApplicationView review(long admin, long applicationId, String action, String note,
                                   long conditionVersion, long expectedVersion, String requestId) {
+        if ("APPROVE".equals(action)) {
+            var application = repo.application(applicationId, false);
+            if (application != null) followUp.requireEligible(application.applicantId());
+        }
         expireDue(clock.instant(), 50);
         ApplicationRow row = locked(applicationId);
         Versions.require(expectedVersion, row.version());
@@ -132,7 +139,6 @@ public class AdoptionService {
             case "APPROVE" -> {
                 animalCare.requireAdoptable(row.animalId());
                 // 资格在提交后被暂停时，审核通过这一入口也必须拦住。
-                followUp.requireEligible(row.applicantId());
                 animalCare.reserve(admin, row.animalId());
                 try {
                     long reservationId = repo.insertReservation(applicationId, row.animalId(), now, now.plus(RESERVATION_TTL));
@@ -183,6 +189,7 @@ public class AdoptionService {
 
         ApplicationRow preview = repo.application(handover.applicationId(), false);
         if (preview == null) throw new BusinessException(HttpStatus.NOT_FOUND, "NOT_FOUND", "申请不存在");
+        followUp.requireEligible(preview.applicantId());
 
         // 统一加锁顺序「动物 → 申请 → 预留 → 交接」：
         // 先让 C 锁定动物行并核对条件版本，避免与 C 的暂停/死亡路径（动物 → 申请）反向加锁而死锁。
@@ -221,7 +228,6 @@ public class AdoptionService {
             throw new BusinessException(HttpStatus.CONFLICT, "ADOPTION_CONFLICT", "该动物已有生效中的领养记录");
 
         animalCare.requireAdoptable(application.animalId());
-        followUp.requireEligible(application.applicantId());
         long adoptionId = repo.insertAdoption(application.animalId(), application.applicantId(), handoverId, now);
         // 责任转移与回访建档必须和领养写入在同一事务内，任一步失败整体回滚。
         animalCare.finishCareForAdoption(actor, application.animalId(), application.applicantId(), adoptionId);
@@ -249,6 +255,24 @@ public class AdoptionService {
         if (row.applicantId() != actor && !isAdoptionAdmin(actor))
             throw new BusinessException(HttpStatus.FORBIDDEN, "FORBIDDEN", "只有申请人或领养管理员可以确认交接");
     }
+    @EventListener
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void terminateForCredit(EligibilityLimited limit) {
+        Instant now = clock.instant();
+        for (ApplicationRow application : repo.lockOpenApplications(limit.userId())) {
+            ReservationRow reservation = repo.reservationByApplication(application.id(), true);
+            if (reservation != null && reservation.active()) {
+                repo.releaseReservation(reservation.id(), "TERMINATED", now);
+                repo.cancelHandover(reservation.id());
+                animalCare.releaseReservation(limit.actor(), application.animalId(), "CREDIT_LIMITED");
+            }
+            repo.updateApplication(application.id(), "TERMINATED", null, "领养资格受限", null,
+                application.conditionVersion(), application.version(), now);
+            audits.append(new AuditWriter.Change(limit.actor(), "ADOPTION", "APPLICATION", application.id(),
+                "TERMINATE_CREDIT_LIMIT", application.state(), "TERMINATED", "领养资格受限", limit.requestId()));
+        }
+    }
+
     // ---------------------------------------------------------------- 到期释放
     /** 定时扫描与页面操作共用这一处规则；只释放，不改写已完成的历史。 */
     @Transactional

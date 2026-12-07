@@ -15,7 +15,7 @@ export interface AnimalDetail extends AnimalSummary {
 }
 export interface CareLogItem {
   id: string; animalId: string; authorId: string; authorName: string; date: string; kind: string
-  detail: string; source: string; replacesId: string | null; createdAt: string
+  detail: string; source: string; replacesId: string | null; createdAt: string; attachmentIds: string[]
 }
 export interface TransferItem {
   id: string; animalId: string; fromId: string; fromName: string; toId: string; toName: string
@@ -56,7 +56,7 @@ export const listTransfers = (id: string) => request<TransferItem[]>(`/animals/$
 export const listDeathReports = (id: string) => request<DeathReportItem[]>(`/animals/${id}/death-reports`)
 export const listBlockers = (id: string) => request<{ blockers: Blocker[] }>(`/animals/${id}/blockers`)
 export const listPhotos = (id: string) => request<{ id: string }[]>(`/animals/${id}/photos`)
-export const listPublicAnimals = (params: { typeId?: string; keyword?: string; page?: number; pageSize?: number }) =>
+export const listPublicAnimals = (params: { typeId?: string; keyword?: string; region?: string; sort?: string; page?: number; pageSize?: number }) =>
   request<Page<AnimalSummary>>(`/public/animals${query(params)}`)
 export const getPublicAnimal = (id: string) => request<AnimalDetail>(`/public/animals/${id}`)
 

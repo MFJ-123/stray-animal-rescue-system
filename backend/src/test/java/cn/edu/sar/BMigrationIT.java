@@ -64,7 +64,7 @@ class BMigrationIT {
     private long animalId;
 
     @Configuration(proxyBeanMethods = false)
-    @EnableTransactionManagement
+    @EnableTransactionManagement(proxyTargetClass = true)
     static class Transactions {}
 
     @BeforeAll

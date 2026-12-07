@@ -6,7 +6,7 @@ import { errorText, type Page } from '../../api/access'
 
 const types = ref<AnimalType[]>([])
 const data = ref<Page<AnimalSummary>>({ items: [], total: 0, page: 1, pageSize: 20 })
-const filters = reactive({ typeId: '', keyword: '' })
+const filters = reactive({ typeId: '', keyword: '', region: '', sort: 'PUBLISHED' })
 const page = ref(1)
 const pageSize = 20
 const loading = ref(false)
@@ -40,6 +40,8 @@ onMounted(async () => {
     <div class="toolbar">
       <label>类型<select v-model="filters.typeId"><option value="">全部</option><option v-for="type in types" :key="type.id" :value="type.id">{{ type.name }}</option></select></label>
       <label class="grow">关键词<input v-model="filters.keyword" maxlength="50" placeholder="称呼或性格描述" @keyup.enter="search" /></label>
+      <label>区域<input v-model="filters.region" maxlength="32" @keyup.enter="search" /></label>
+      <label>排序<select v-model="filters.sort"><option value="PUBLISHED">最新发布</option><option value="UPDATED">最近更新</option></select></label>
       <button class="primary-button" type="button" @click="search">查询</button>
     </div>
   </section>

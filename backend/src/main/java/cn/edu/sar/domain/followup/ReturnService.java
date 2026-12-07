@@ -9,6 +9,7 @@ import cn.edu.sar.domain.followup.AdoptionFacts.Adoption;
 import cn.edu.sar.domain.followup.FollowUpModels.*;
 import cn.edu.sar.domain.operations.*;
 import cn.edu.sar.persistence.followup.FollowUpRepository;
+import org.springframework.beans.factory.ObjectProvider;
 import java.time.*;
 import java.util.*;
 import org.springframework.http.HttpStatus;
@@ -26,15 +27,16 @@ public class ReturnService {
     private final OutboxService events;
     private final MessageService messages;
     private final List<AdoptionFacts> adoptions;
-    private final List<AnimalCareFacts> care;
+    private final ObjectProvider<AnimalCareFacts> care;
     public ReturnService(FollowUpRepository repo, AccessService access, CurrentAccess current, Clock clock, AuditWriter audits,
-                         OutboxService events, MessageService messages, List<AdoptionFacts> adoptions, List<AnimalCareFacts> care) {
+                         OutboxService events, MessageService messages, List<AdoptionFacts> adoptions, ObjectProvider<AnimalCareFacts> care) {
         this.repo = repo; this.access = access; this.current = current; this.clock = clock; this.audits = audits;
         this.events = events; this.messages = messages; this.adoptions = adoptions; this.care = care;
     }
     @Transactional
     public ReturnCase request(long actor, long adoptionId, String reason, String requestId) {
-        Adoption adoption = adoptionRequired(adoptionId);
+        Adoption adoption = adoptionFacts().lock(adoptionId);
+        if (adoption == null) adoption = adoptionRequired(adoptionId);
         if (adoption.endedAt() != null) throw new BusinessException(HttpStatus.CONFLICT, "ADOPTION_ENDED", "该领养关系已经结束，无法申请退养");
         if (adoption.userId() != actor) throw new BusinessException(HttpStatus.FORBIDDEN, "NOT_ADOPTER", "只有当前领养人可以申请退养");
         ReturnCase open = repo.openReturn(adoptionId);
@@ -50,13 +52,17 @@ public class ReturnService {
         access.requireRole(actor, "ADOPTION_ADMIN");
         // 先锁接收人的资格行，再锁退养记录，避免与资格暂停、交接互相等待。
         access.lockActiveVolunteer(receiverId);
-        ReturnCase currentCase = repo.returnCase(id, true);
+        ReturnCase currentCase = repo.returnCase(id, false);
         if (currentCase == null) throw new BusinessException(HttpStatus.NOT_FOUND, "RETURN_NOT_FOUND", "退养申请不存在");
         if (!currentCase.state().equals("PENDING")) throw new BusinessException(HttpStatus.CONFLICT, "RETURN_STATE", "该退养申请已经处理，请刷新查看");
         Versions.require(expectedVersion, currentCase.version());
         Adoption adoption = adoptionRequired(currentCase.adoptionId());
-        careFacts().transferToCare(adoption.animalId(), receiverId, basis);
-        adoptionFacts().end(currentCase.adoptionId(), "RETURN", id);
+        careFacts().resumeCareAfterReturn(actor, adoption.animalId(), receiverId, id);
+        // 与死亡结案一致，先锁动物，再锁退养记录并复核版本。
+        currentCase = repo.returnCase(id, true);
+        if (!currentCase.state().equals("PENDING")) throw new BusinessException(HttpStatus.CONFLICT, "RETURN_STATE", "该退养申请已经处理，请刷新查看");
+        Versions.require(expectedVersion, currentCase.version());
+        adoptionFacts().end(currentCase.adoptionId(), "RETURNED", id);
         Instant now = clock.instant();
         repo.receiveReturn(id, receiverId, now);
         var open = repo.openVisits(currentCase.adoptionId());
@@ -121,12 +127,14 @@ public class ReturnService {
         var facts = adoptionFacts();
         Instant start = from == null ? null : from.atStartOfDay().toInstant(ZoneOffset.UTC);
         Instant end = to == null ? null : to.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC);
-        var items = facts.history(animalId, adoptionId, start, end, (page - 1) * size, size);
+        long animalFilter = animalId == null ? 0 : animalId;
+        var items = facts.history(animalFilter, adoptionId, start, end, (page - 1) * size, size);
         var roles = current.load(actor).roles();
-        boolean admin = roles.contains("ADOPTION_ADMIN") || roles.contains("SYSTEM_ADMIN");
+        boolean admin = roles.contains("ADOPTION_ADMIN");
         var visible = items.stream().map(value -> new HistoryEntry(value.id(), value.animalId(), value.animalName(),
-            admin ? value.adopterNickname() : null, value.effectiveAt(), value.endedAt(), value.endReason())).toList();
-        return new Page<>(visible, facts.countHistory(animalId, adoptionId, start, end), page, size);
+            admin || value.userId() == actor ? value.adopterNickname() : null, value.effectiveAt(), value.endedAt(),
+            admin || value.userId() == actor ? value.endReason() : null)).toList();
+        return new Page<>(visible, facts.countHistory(animalFilter, adoptionId, start, end), page, size);
     }
     public ReturnCase find(long id) { return repo.returnCase(id, false); }
     public boolean mayRead(long actor, ReturnCase value) {
@@ -154,6 +162,7 @@ public class ReturnService {
             List<Long> ids = facts.idsOf(actor);
             if (ids != null) return ids;
         }
+        if (!adoptions.isEmpty()) return List.of();
         throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "ADOPTION_UNAVAILABLE", "领养模块尚未接入，暂不能办理退养");
     }
     private AdoptionFacts adoptionFacts() {
@@ -161,7 +170,8 @@ public class ReturnService {
         return adoptions.get(0);
     }
     private AnimalCareFacts careFacts() {
-        if (care.isEmpty()) throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "ANIMALCARE_UNAVAILABLE", "动物照护模块尚未接入，暂不能安排接回后的照护人");
-        return care.get(0);
+        var provider = care.getIfAvailable();
+        if (provider == null) throw new BusinessException(HttpStatus.SERVICE_UNAVAILABLE, "ANIMALCARE_UNAVAILABLE", "动物照护模块尚未接入，暂不能安排接回后的照护人");
+        return provider;
     }
 }

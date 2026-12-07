@@ -176,6 +176,31 @@ public class FollowUpRepository {
     public void cancelReturn(long id) {
         jdbc.update("UPDATE return_case SET state='CANCELLED',version=version+1 WHERE id=?", id);
     }
+
+    public List<Long> openVisitIdsForAnimal(long animalId) {
+        return jdbc.queryForList("""
+            SELECT v.id FROM visit v JOIN adoption a ON a.id=v.adoption_id
+            WHERE a.animal_id=? AND v.state IN ('PLANNED','SUBMITTED','NEEDS_SUPPLEMENT') ORDER BY v.id
+            """, Long.class, animalId);
+    }
+
+    public List<Long> openReturnIdsForAnimal(long animalId) {
+        return jdbc.queryForList("""
+            SELECT r.id FROM return_case r JOIN adoption a ON a.id=r.adoption_id
+            WHERE a.animal_id=? AND r.state='PENDING' ORDER BY r.id
+            """, Long.class, animalId);
+    }
+
+    public void cancelOpenFollowUpForDeath(long adoptionId) {
+        jdbc.update("""
+            UPDATE visit SET state='CANCELLED',cancel_reason='死亡核实',supplement_at=NULL,version=version+1
+            WHERE adoption_id=? AND state IN ('PLANNED','SUBMITTED','NEEDS_SUPPLEMENT')
+            """, adoptionId);
+        jdbc.update("""
+            UPDATE return_case SET state='CANCELLED',version=version+1
+            WHERE open_adoption_id=?
+            """, adoptionId);
+    }
     private final RowMapper<CreditEvent> eventMapper = (r, n) -> new CreditEvent(r.getLong("id"), r.getLong("user_id"),
         r.getLong("animal_id"), r.getLong("adoption_id"), r.getString("source_type"), r.getLong("source_id"),
         r.getString("basis"), instant(r, "created_at"));
@@ -233,6 +258,15 @@ public class FollowUpRepository {
 
     public long countVisitsByState(String state, Instant from, Instant to) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM visit WHERE state=? AND due_at>=? AND due_at<?", Long.class, state, at(from), at(to));
+    }
+
+    public boolean hasUnresolvedLimitForUpdate(long userId) {
+        var seen = new HashSet<Long>();
+        return jdbc.query("""
+            SELECT event_id,state FROM decision WHERE user_id=? AND state IN ('LIMITED','CLEARED')
+            ORDER BY id DESC FOR UPDATE
+            """, (r, n) -> Map.entry(r.getLong("event_id"), r.getString("state")), userId).stream()
+            .anyMatch(entry -> seen.add(entry.getKey()) && "LIMITED".equals(entry.getValue()));
     }
     public long countOverdueVisits(Instant from, Instant to) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM visit WHERE overdue=TRUE AND due_at>=? AND due_at<?", Long.class, at(from), at(to));

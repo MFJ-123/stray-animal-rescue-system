@@ -40,7 +40,7 @@ onMounted(() => action(async () => { await refreshMe(); await load() }))
   <p v-if="error" class="error-message" role="alert">{{ error }}</p><p v-if="notice" class="success-message" role="status">{{ notice }}</p>
   <section class="form-panel"><h2>提交举报</h2>
     <form @submit.prevent="submit">
-      <label>对象类型<input v-model="form.objectType" maxlength="32" required placeholder="如 ANIMAL、CLUE、TASK" /></label>
+      <label>对象类型<select v-model="form.objectType"><option value="ANIMAL">公开领养页面</option><option value="CLUE">公开救助线索</option></select></label>
       <label>对象编号<input v-model="form.objectId" inputmode="numeric" pattern="[1-9][0-9]*" required /></label>
       <label>举报类型<select v-model="form.kind"><option v-for="kind in ['SPAM','ABUSE','PRIVACY','FALSE','OTHER']" :key="kind" :value="kind">{{ kindLabel(kind) }}</option></select></label>
       <label>举报说明<textarea v-model="form.detail" required maxlength="500" rows="3" placeholder="说明问题所在，不超过 500 字；请勿填写联系方式。" /></label>
