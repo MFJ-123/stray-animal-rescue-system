@@ -110,7 +110,16 @@ class AccessIT {
         access.roles(admin,id(user),List.of(),latest.version(),"撤销救助管理角色用于测试","r");
         assertThatThrownBy(()->access.requireRole(id(user),"RESCUE_ADMIN")).isInstanceOf(BusinessException.class);
         assertThatThrownBy(()->access.roles(id(user),admin,List.of(),0,"普通用户不能配置管理角色","r")).isInstanceOf(BusinessException.class);
-        assertThatThrownBy(()->access.roles(admin,admin,List.of("RESCUE_ADMIN"),access.me(admin).version(),"不能撤销最后系统管理员","r")).isInstanceOf(BusinessException.class);
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(transactions);
+        transaction.executeWithoutResult(status -> {
+            status.setRollbackOnly();
+            // Other integration tests share this database and can leave administrator fixtures.
+            repo.jdbc().update("DELETE FROM role_grant WHERE role='SYSTEM_ADMIN' AND user_id<>?", admin);
+            assertThatThrownBy(() -> access.roles(admin, admin, List.of("RESCUE_ADMIN"),
+                    access.me(admin).version(), "不能撤销最后系统管理员", "r"))
+                    .isInstanceOfSatisfying(BusinessException.class,
+                            error -> assertThat(error.code()).isEqualTo("LAST_ADMIN"));
+        });
     }
     @Test void suspensionFailsClosedUntilProvidersAndResponsibilitiesAreClear() {
         User user=user();Application application=access.apply(id(user),"我愿意参与救助并遵守工作安排","suspend-apply-01","r");
