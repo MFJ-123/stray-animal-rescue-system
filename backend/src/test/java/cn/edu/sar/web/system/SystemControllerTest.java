@@ -1,5 +1,8 @@
 package cn.edu.sar.web.system;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import cn.edu.sar.common.api.BusinessException;
 import cn.edu.sar.common.web.GlobalExceptionHandler;
 import cn.edu.sar.common.web.RequestIdFilter;
@@ -7,8 +10,10 @@ import cn.edu.sar.domain.system.SystemStatusService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.time.Instant;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpStatus;
@@ -70,12 +75,53 @@ class SystemControllerTest {
         assertThat(result.getResponse().getContentAsString()).doesNotContain("private details");
     }
 
+    @Test
+    void conflictLogCorrelatesRequestIdAndObjectWithoutCopyingUserInput() throws Exception {
+        Logger logger = (Logger) LoggerFactory.getLogger(GlobalExceptionHandler.class);
+        var logs = new ListAppender<ILoggingEvent>() {
+            @Override
+            protected void append(ILoggingEvent event) {
+                event.prepareForDeferredProcessing();
+                super.append(event);
+            }
+        };
+        logs.start();
+        logger.addAppender(logs);
+        try {
+            var result = mvc.perform(post("/test/applications/73/review")
+                        .param("token", "private-query-token")
+                        .header("Authorization", "private-auth-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"private-application-material\"}"))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value("VERSION_CONFLICT"))
+                    .andReturn();
+            assertThat(logs.list).singleElement().satisfies(event -> {
+                assertThat(event.getMDCPropertyMap().get("requestId"))
+                        .isEqualTo(result.getResponse().getHeader("X-Request-Id"));
+                assertThat(event.getFormattedMessage())
+                        .contains("method=POST", "route=/test/applications/{id}/review", "objectId=73",
+                                "status=409", "code=VERSION_CONFLICT")
+                        .doesNotContain("private-query-token", "private-auth-token", "private-application-material",
+                                "private-exception-details", "private-response-data");
+                assertThat(event.getThrowableProxy()).isNull();
+            });
+        } finally {
+            logger.detachAppender(logs);
+            logs.stop();
+        }
+    }
+
     // These routes exist only inside the test fixture; they are never registered in the application.
     @RestController
     static class ErrorFixture {
         record Input(@NotBlank String name) {}
         @PostMapping("/test/validation") Input input(@RequestBody @Valid Input value) { return value; }
         @GetMapping("/test/conflict") void conflict() { throw new BusinessException(HttpStatus.CONFLICT, "VERSION_CONFLICT", "状态已变化，请刷新"); }
+        @PostMapping("/test/applications/{id}/review") void review(@RequestBody Input value) {
+            throw new BusinessException(HttpStatus.CONFLICT, "VERSION_CONFLICT",
+                    "private-exception-details " + value.name(), Map.of("detail", "private-response-data"));
+        }
         @GetMapping("/test/failure") void failure() { throw new IllegalStateException("private details"); }
     }
 }
