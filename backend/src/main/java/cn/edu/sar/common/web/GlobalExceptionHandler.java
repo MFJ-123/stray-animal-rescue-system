@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @RestControllerAdvice
@@ -26,7 +27,22 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<?> business(BusinessException exception, HttpServletRequest request) {
+        if (exception.status() == HttpStatus.CONFLICT) {
+            // The request filter already supplies the request ID in the logging context.
+            log.warn("Request conflict method={} route={} objectId={} status={} code={}",
+                    request.getMethod(), request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE),
+                    numericObjectId(request), exception.status().value(), exception.code());
+        }
         return reply(exception.status(), exception.code(), exception.getMessage(), exception.data(), request);
+    }
+
+    private String numericObjectId(HttpServletRequest request) {
+        Object variables = request.getAttribute(HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE);
+        if (variables instanceof Map<?, ?> pathVariables
+                && pathVariables.get("id") instanceof String id && id.matches("[0-9]{1,19}")) {
+            return id;
+        }
+        return "-";
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
