@@ -83,7 +83,9 @@ onMounted(async () => {
     <div>
       <p class="eyebrow">业务模块 04 · C</p>
       <h1>动物档案与照护</h1>
-      <p class="lead">建立动物档案、记录照护与就诊、办理双方确认的照护交接，并维护领养信息与归档。</p>
+      <p v-if="canManage" class="lead">建立动物档案、记录照护与就诊、办理双方确认的照护交接，并维护领养信息与归档。</p>
+      <p v-else-if="hasRole('ADOPTION_ADMIN')" class="lead">查看动物档案与领养发布信息。</p>
+      <p v-else class="lead">这里列出当前由你负责照护的动物，点击档案可查看照护记录。</p>
     </div>
     <button v-if="canManage" class="primary-button" type="button" @click="openForm">建立动物档案 <span>＋</span></button>
   </section>

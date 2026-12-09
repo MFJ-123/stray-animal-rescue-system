@@ -55,7 +55,7 @@ public class AdoptionService {
         // 受限用户在任何入口都不能推进：提交阶段就拒绝。
         String text = material(material);
         Instant now = clock.instant();
-        long id = repo.insertApplication(animalId, actor, text, now);
+        long id = repo.insertApplication(animalId, actor, text, animalCare.currentConditionVersion(animalId), now);
         audits.append(new AuditWriter.Change(actor, "ADOPTION", "APPLICATION", id, "SUBMIT",
             "", "SUBMITTED", "", requestId));
         events.append("adoption:" + id + ":submitted", "ADOPTION_APPLICATION_SUBMITTED", "ADOPTION_APPLICATION", id,
@@ -122,13 +122,13 @@ public class AdoptionService {
 
         switch (action) {
             case "NEED_INFO" -> {
-                repo.updateApplication(applicationId, "UNDER_REVIEW", admin, text, null, conditionVersion, expectedVersion, now);
+                repo.updateApplication(applicationId, "UNDER_REVIEW", admin, text, null, row.conditionVersion(), expectedVersion, now);
                 repo.insertReview(applicationId, admin, "NEED_INFO", text, now);
                 audits.append(new AuditWriter.Change(admin, "ADOPTION", "APPLICATION", applicationId, "REQUEST_INFO",
                     row.state(), "UNDER_REVIEW", text, requestId));
             }
             case "REJECT" -> {
-                repo.updateApplication(applicationId, "REJECTED", admin, text, null, conditionVersion, expectedVersion, now);
+                repo.updateApplication(applicationId, "REJECTED", admin, text, null, row.conditionVersion(), expectedVersion, now);
                 repo.insertReview(applicationId, admin, "REJECT", text, now);
                 audits.append(new AuditWriter.Change(admin, "ADOPTION", "APPLICATION", applicationId, "REJECT",
                     row.state(), "REJECTED", text, requestId));
@@ -147,7 +147,7 @@ public class AdoptionService {
                     throw new BusinessException(HttpStatus.CONFLICT, "RESERVATION_CONFLICT",
                         "该动物已有有效预留，请释放后再通过申请");
                 }
-                repo.updateApplication(applicationId, "RESERVED", admin, text, null, conditionVersion, expectedVersion, now);
+                repo.updateApplication(applicationId, "RESERVED", admin, text, null, animalCare.currentConditionVersion(row.animalId()), expectedVersion, now);
                 repo.insertReview(applicationId, admin, "APPROVE", text, now);
                 audits.append(new AuditWriter.Change(admin, "ADOPTION", "APPLICATION", applicationId, "RESERVE",
                     row.state(), "RESERVED", text, requestId));
@@ -362,9 +362,11 @@ public class AdoptionService {
             var rows = repo.jdbc().queryForList("SELECT id FROM adoption_handover WHERE reservation_id=?", reservation.id());
             if (!rows.isEmpty()) handoverId = String.valueOf(rows.get(0).get("id"));
         }
+        var terms = "RESERVED".equals(row.state()) ? animalCare.latestPublishedTerms(row.animalId()) : null;
+        long version = terms == null ? row.conditionVersion() : terms.version();
         return new ApplicationView(Long.toString(row.id()), Long.toString(row.animalId()), Long.toString(row.applicantId()),
-            repo.nickname(row.applicantId()), row.material(), row.state(), row.decisionNote(), row.conditionVersion(),
-            repo.acknowledged(row.id(), row.conditionVersion()), reservation == null ? null : Long.toString(reservation.id()),
+            repo.nickname(row.applicantId()), row.material(), row.state(), row.decisionNote(), version,
+            terms == null ? null : terms.content(), repo.acknowledged(row.id(), version), reservation == null ? null : Long.toString(reservation.id()),
             reservation == null ? null : reservation.expiresAt(), handoverId, row.version(), row.createdAt(), row.updatedAt());
     }
 

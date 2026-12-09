@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 public class AdoptionObjectPolicy implements ObjectPolicy {
     public static final String TYPE = "ADOPTION_APPLICATION";
     private static final Set<String> FIELDS = Set.of("id", "animalId", "applicantId", "nickname", "material",
-        "state", "decisionNote", "conditionVersion", "conditionAcknowledged", "reservationId",
+        "state", "decisionNote", "conditionVersion", "conditionText", "conditionAcknowledged", "reservationId",
         "reservationExpiresAt", "handoverId", "version", "createdAt", "updatedAt");
 
     private final AdoptionRepository repo;

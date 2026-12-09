@@ -5,7 +5,7 @@ export interface Page<T> { items: T[]; total: number; page: number; pageSize: nu
 
 export interface ApplicationView {
   id: string; animalId: string; applicantId: string; nickname: string; material: string
-  state: string; decisionNote: string; conditionVersion: number; conditionAcknowledged: boolean
+  state: string; decisionNote: string; conditionVersion: number; conditionText: string | null; conditionAcknowledged: boolean
   reservationId: string | null; reservationExpiresAt: string | null; handoverId: string | null
   version: number; createdAt: string; updatedAt: string
 }

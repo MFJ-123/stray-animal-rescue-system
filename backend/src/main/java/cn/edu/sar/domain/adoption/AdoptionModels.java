@@ -8,7 +8,7 @@ public final class AdoptionModels {
     private AdoptionModels() {}
 
     public record ApplicationView(String id, String animalId, String applicantId, String nickname, String material,
-                                  String state, String decisionNote, long conditionVersion, boolean conditionAcknowledged,
+                                  String state, String decisionNote, long conditionVersion, String conditionText, boolean conditionAcknowledged,
                                   String reservationId, Instant reservationExpiresAt, String handoverId,
                                   long version, Instant createdAt, Instant updatedAt) {}
 

@@ -9,6 +9,10 @@ public interface AnimalCarePort {
     /** 动物存在、未确认死亡、处于可领养状态、无未结照护交接、已发布条件。只读。 */
     void requireAdoptable(long animalId);
 
+    record PublishedTerms(long version, String content) {}
+
+    PublishedTerms latestPublishedTerms(long animalId);
+
     /** 当前有效的领养条件版本（terms_version.revision）。只读。 */
     long currentConditionVersion(long animalId);
 
@@ -28,6 +32,7 @@ public interface AnimalCarePort {
     void finishCareForAdoption(long actor, long animalId, long adopterId, long adoptionId);
 
     AnimalCarePort UNAVAILABLE = new AnimalCarePort() {
+        @Override public PublishedTerms latestPublishedTerms(long animalId) { throw unavailable(); }
         @Override public void requireAdoptable(long animalId) { throw unavailable(); }
         @Override public long currentConditionVersion(long animalId) { throw unavailable(); }
         @Override public void checkHandover(long animalId, long expectedConditionVersion) { throw unavailable(); }

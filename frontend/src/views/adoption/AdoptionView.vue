@@ -28,7 +28,7 @@ async function action(work: () => Promise<void>) {
   try { await work() }
   catch (e) {
     // 版本过期通常是因为管理员或另一方刚改过数据，自动重载当前页签，避免用户拿旧版本反复失败。
-    if (e instanceof ApiError && e.code === 'VERSION_CONFLICT') await refreshCurrent()
+    if (e instanceof ApiError && ['VERSION_CONFLICT', 'CONDITION_VERSION_CONFLICT'].includes(e.code)) await refreshCurrent()
     error.value = errorText(e)
   } finally { busy.value = false }
 }
@@ -154,11 +154,12 @@ onMounted(() => action(load))
       <p v-if="item.decisionNote">审核意见：{{ item.decisionNote }}</p>
       <p v-if="item.reservationExpiresAt" class="field-help">预留到期：{{ fmt(item.reservationExpiresAt) }}</p>
       <p v-if="item.state === 'RESERVED'" class="field-help">条件版本 v{{ item.conditionVersion }}：{{ item.conditionAcknowledged ? '已确认' : '未确认' }}</p>
+      <p v-if="item.state === 'RESERVED' && item.conditionText" class="preserve-text">{{ item.conditionText }}</p>
       <div class="action-row">
         <button v-if="['SUBMITTED','UNDER_REVIEW'].includes(item.state)" :disabled="busy" @click="startSupplement(item)">补充材料</button>
         <button v-if="['SUBMITTED','UNDER_REVIEW','RESERVED'].includes(item.state)" :disabled="busy" @click="withdraw(item)">撤回申请</button>
         <button v-if="item.state === 'RESERVED' && !item.conditionAcknowledged" :disabled="busy" @click="ack(item)">确认领养条件</button>
-        <button v-if="item.state === 'RESERVED' && item.handoverId" :disabled="busy" @click="confirm(item)">确认交接</button>
+        <button v-if="item.state === 'RESERVED' && item.handoverId" :disabled="busy || !item.conditionAcknowledged" @click="confirm(item)">确认交接</button>
       </div>
       <small>提交于 {{ fmt(item.createdAt) }}</small>
     </article>

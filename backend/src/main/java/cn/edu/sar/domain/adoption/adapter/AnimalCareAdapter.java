@@ -26,6 +26,12 @@ public class AnimalCareAdapter implements AnimalCarePort {
     }
 
     @Override
+    public PublishedTerms latestPublishedTerms(long animalId) {
+        var publication = animals.latestPublication(animalId);
+        return publication == null ? null : new PublishedTerms(publication.revision(), publication.terms());
+    }
+
+    @Override
     public long currentConditionVersion(long animalId) {
         return animals.currentConditionVersion(animalId);
     }

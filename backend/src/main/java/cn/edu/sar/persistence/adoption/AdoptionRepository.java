@@ -36,9 +36,9 @@ public class AdoptionRepository {
         r.getTimestamp("created_at").toInstant());
 
     // ---------- 申请 ----------
-    public long insertApplication(long animalId, long applicantId, String material, Instant now) {
-        jdbc.update("INSERT INTO adoption_application(animal_id,applicant_id,material,state,created_at,updated_at) VALUES(?,?,?,'SUBMITTED',?,?)",
-            animalId, applicantId, material, at(now), at(now));
+    public long insertApplication(long animalId, long applicantId, String material, long conditionVersion, Instant now) {
+        jdbc.update("INSERT INTO adoption_application(animal_id,applicant_id,material,state,condition_version,created_at,updated_at) VALUES(?,?,?,'SUBMITTED',?,?,?)",
+            animalId, applicantId, material, conditionVersion, at(now), at(now));
         return jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
     }
 

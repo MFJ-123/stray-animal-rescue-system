@@ -83,8 +83,10 @@ class AdoptionHandoverIT {
     /** 走到“申请人已确认、等待管理员确认”的状态。 */
     String readyToHandover(long animalId, User applicant) {
         var application = adoptions.submit(num(applicant.id()), animalId, "愿意签署领养协议并接受三次回访。", key());
-        var reserved = adoptions.review(admin, num(application.id()), "APPROVE", "", 1, application.version(), key());
-        adoptions.acknowledgeCondition(num(applicant.id()), num(reserved.id()), 1);
+        assertThat(repo.application(num(application.id()), false).conditionVersion()).isEqualTo(1);
+        var reserved = adoptions.review(admin, num(application.id()), "APPROVE", "", 0, application.version(), key());
+        assertThat(reserved.conditionText()).contains("定期回访");
+        adoptions.acknowledgeCondition(num(applicant.id()), num(reserved.id()), reserved.conditionVersion());
         adoptions.confirmHandover(num(applicant.id()), num(reserved.handoverId()), 0, key());
         return reserved.handoverId();
     }
@@ -112,6 +114,36 @@ class AdoptionHandoverIT {
             long days = Duration.between(clock.instant(), dues.get(i).toInstant()).toDays();
             assertThat(days).isEqualTo(new int[]{7, 30, 90}[i]);
         }
+    }
+
+    @Test void legacyReservedApplicationCanConfirmPublishedTermsFromItsOwnView() {
+        long animal = publishedAnimal();
+        long owner = num(applicant().id());
+        var submitted = adoptions.submit(owner, animal, "愿意接受回访。", key());
+        var reserved = adoptions.review(admin, num(submitted.id()), "APPROVE", "", 0, submitted.version(), key());
+        long id = num(reserved.id());
+        repo.jdbc().update("UPDATE adoption_application SET condition_version=0 WHERE id=?", id);
+
+        var shown = adoptions.mine(owner, "RESERVED", 1, 20).items().get(0);
+        assertThat(shown.conditionText()).contains("定期回访");
+        assertThat(shown.conditionVersion()).isEqualTo(1);
+        assertThat(shown.conditionAcknowledged()).isFalse();
+        adoptions.acknowledgeCondition(owner, id, shown.conditionVersion());
+        assertThat(repo.application(id, false).conditionVersion()).isEqualTo(1);
+        assertThat(adoptions.confirmHandover(owner, num(shown.handoverId()), 0, key()).adopterConfirmed()).isTrue();
+    }
+
+    @Test void keeperListAndCountOnlyIncludeAssignedAnimals() {
+        long own = publishedAnimal(), other = publishedAnimal();
+        long keeper = num(applicant().id());
+        repo.jdbc().update("UPDATE animal SET keeper_id=?,state='CARE' WHERE id=?", keeper, own);
+        var scoped = animals.list(keeper, "", null, "", 1, 20, false);
+        assertThat(scoped.total()).isOne();
+        assertThat(scoped.items().get(0).get("id")).isEqualTo(Long.toString(own));
+        assertThat(animals.detail(keeper, own)).doesNotContainKey("source");
+        assertThatThrownBy(() -> animals.detail(keeper, other))
+            .isInstanceOf(cn.edu.sar.common.api.BusinessException.class);
+        assertThat(animals.publicDetail(other)).doesNotContainKeys("source", "keeperId", "photoIds");
     }
 
     @Test void visitFailureRollsBackAdoptionAndCareTransfer() {

@@ -544,8 +544,10 @@ public class AnimalCareService implements AnimalCareFacts {
 
     public Page<Map<String, Object>> list(long actor, String state, Long typeId, String keyword, int page, int size,
                                           boolean includeArchived) {
-        access.requireRole(actor, "RESCUE_ADMIN");
-        return page(state, typeId, keyword, null, page, size, includeArchived);
+        var roles = current.load(actor).roles();
+        boolean fullList = roles.contains("RESCUE_ADMIN") || roles.contains("ADOPTION_ADMIN");
+        Long keeper = fullList ? null : Long.valueOf(actor);
+        return page(state, typeId, keyword, keeper, page, size, includeArchived);
     }
 
     public Page<Map<String, Object>> publicList(Long typeId, String keyword, int page, int size) {
@@ -638,6 +640,10 @@ public class AnimalCareService implements AnimalCareFacts {
         if (pendingTransfer) throw conflict("CARE_TRANSFER_OPEN", "存在未完成的照护交接");
         if (animals.publication(animalId) == null)
             throw conflict("PUBLICATION_MISSING", "动物尚未发布领养条件");
+    }
+
+    public Publication latestPublication(long animalId) {
+        return animals.publication(animalId);
     }
 
     /** D 读取当前领养条件版本。只读，不加锁；没有有效发布版本时视为不可交接。 */

@@ -274,6 +274,7 @@ class AdoptionIT {
             if (blocked) throw new cn.edu.sar.common.api.BusinessException(
                 org.springframework.http.HttpStatus.CONFLICT, "APPLICANT_RESTRICTED", "申请人领养资格受限");
         }
+        public PublishedTerms latestPublishedTerms(long animalId) { return new PublishedTerms(conditionVersion.get(), "测试领养条件"); }
         public long currentConditionVersion(long animalId) { return conditionVersion.get(); }
         public void checkHandover(long animalId, long expectedConditionVersion) {
             adoptableChecks.incrementAndGet();
