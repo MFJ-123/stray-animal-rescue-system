@@ -64,6 +64,11 @@ public class AnimalCareAdapter implements AnimalCarePort {
     }
 
     @Override
+    public long caretakerOf(long animalId) {
+        return animals.caretakerOf(animalId);
+    }
+
+    @Override
     public void finishCareForAdoption(long actor, long animalId, long adopterId, long adoptionId) {
         animals.finishCareForAdoption(actor, animalId, adopterId, adoptionId);
     }

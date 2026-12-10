@@ -232,6 +232,21 @@ class FollowUpIT {
         assertThat(visits.createVisits(pending, clock.instant(), null).created()).as("同一领养重放不再新增").isZero();
     }
 
+    /** 交接前的照护人只有有效志愿者才当核验人；普通账户按系统生成处理，避免回访卡在无资格的人手里。 */
+    @Test void onlyActiveVolunteerBecomesReviewer() {
+        long plan = 860000L + new Random().nextInt(99999);
+        long owner = account(null);
+        adoptions.adopt(plan, 4400L, owner, clock.instant());
+        visits.createVisits(plan, clock.instant(), account(null));
+        assertThat(repo.visitBySequence(plan, 1, false).reviewerId()).as("普通用户不能当核验人").isNull();
+
+        long assignee = volunteer();
+        long second = plan + 1;
+        adoptions.adopt(second, 4401L, owner, clock.instant());
+        visits.createVisits(second, clock.instant(), assignee);
+        assertThat(repo.visitBySequence(second, 1, false).reviewerId()).isEqualTo(assignee);
+    }
+
     /** D 建计划时 reviewerId 为空（由领养管理员执行）：到点提醒改发当前领养人，不再无人接收。 */
     @Test void reminderFallsBackToAdopterWhenNoReviewerAssigned() {
         long handover = 850000L + new Random().nextInt(99999);

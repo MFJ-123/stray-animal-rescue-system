@@ -230,8 +230,12 @@ public class AdoptionService {
         animalCare.requireAdoptable(application.animalId());
         long adoptionId = repo.insertAdoption(application.animalId(), application.applicantId(), handoverId, now);
         // 责任转移与回访建档必须和领养写入在同一事务内，任一步失败整体回滚。
+        // 回访默认指派给交接前的临时照护人；必须在 finishCareForAdoption 之前取，否则拿到的是领养人。
+        // 照护人就是领养人本人时不指派，避免自己核验自己的回访。
+        long caretaker = animalCare.caretakerOf(application.animalId());
+        Long reviewer = caretaker > 0 && caretaker != application.applicantId() ? caretaker : null;
         animalCare.finishCareForAdoption(actor, application.animalId(), application.applicantId(), adoptionId);
-        followUp.createVisitsForAdoption(adoptionId, application.animalId(), application.applicantId(), now);
+        followUp.createVisitsForAdoption(adoptionId, application.animalId(), application.applicantId(), now, reviewer);
         repo.finishHandover(handoverId);
         repo.releaseReservation(reservation.id(), "HANDED_OVER", now);
         repo.updateApplication(application.id(), "COMPLETED", null, application.decisionNote(), null,

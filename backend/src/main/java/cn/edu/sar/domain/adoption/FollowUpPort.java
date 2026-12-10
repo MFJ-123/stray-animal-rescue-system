@@ -10,12 +10,15 @@ public interface FollowUpPort {
     /** 申请人领养资格：被人工限制或存在未结严重事件时拒绝。 */
     void requireEligible(long applicantId);
 
-    /** 交接完成后建立第 7、30、90 日三次回访，加入调用方事务。 */
-    void createVisitsForAdoption(long adoptionId, long animalId, long applicantId, Instant handoverAt);
+    /**
+     * 交接完成后建立第 7、30、90 日三次回访，加入调用方事务。
+     * reviewerId 为交接前的临时照护人：E 只在该账号是有效志愿者时把它写成核验人，否则按系统生成处理。
+     */
+    void createVisitsForAdoption(long adoptionId, long animalId, long applicantId, Instant handoverAt, Long reviewerId);
 
     FollowUpPort UNAVAILABLE = new FollowUpPort() {
         @Override public void requireEligible(long applicantId) { throw unavailable(); }
-        @Override public void createVisitsForAdoption(long adoptionId, long animalId, long applicantId, Instant handoverAt) {
+        @Override public void createVisitsForAdoption(long adoptionId, long animalId, long applicantId, Instant handoverAt, Long reviewerId) {
             throw unavailable();
         }
     };

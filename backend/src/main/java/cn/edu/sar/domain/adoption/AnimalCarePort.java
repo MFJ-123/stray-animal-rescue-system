@@ -28,6 +28,12 @@ public interface AnimalCarePort {
     /** 撤回/到期时把动物放回可申请状态。 */
     void releaseReservation(long actor, long animalId, String reason);
 
+    /**
+     * 交接前的当前照护人（临时照护人），用于把回访默认指派给他。只读，不改变责任归属。
+     * 必须在 finishCareForAdoption 之前调用，否则拿到的是领养人。
+     */
+    long caretakerOf(long animalId);
+
     /** 交接完成后把照护责任转给领养人，加入调用方事务。 */
     void finishCareForAdoption(long actor, long animalId, long adopterId, long adoptionId);
 
@@ -38,6 +44,7 @@ public interface AnimalCarePort {
         @Override public void checkHandover(long animalId, long expectedConditionVersion) { throw unavailable(); }
         @Override public void reserve(long actor, long animalId) { throw unavailable(); }
         @Override public void releaseReservation(long actor, long animalId, String reason) { throw unavailable(); }
+        @Override public long caretakerOf(long animalId) { throw unavailable(); }
         @Override public void finishCareForAdoption(long actor, long animalId, long adopterId, long adoptionId) {
             throw unavailable();
         }

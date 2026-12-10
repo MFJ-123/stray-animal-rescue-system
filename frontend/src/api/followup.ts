@@ -11,6 +11,7 @@ export interface VisitRow { visit: Visit; relation: 'ADOPTER' | 'REVIEWER' | 'AD
 export interface ReturnCase { id: string; adoptionId: string; reason: string; state: string; receiverId: string | null; receivedAt: string | null; version: number }
 export interface ReturnReceipt { returnId: string; adoptionId: string; receiverId: string; receivedAt: string; unresolvedVisits: string }
 export interface HistoryEntry { adoptionId: string; animalId: string; animalName: string; adopterNickname: string | null; effectiveAt: string; endedAt: string | null; endReason: string | null }
+export interface AccountRef { id: string; account: string; nickname: string; volunteerState: string; version: number }
 export interface CreditDecision { id: string; eventId: string; userId: string; actorId: string; parentId: string | null; state: string; reason: string; createdAt: string; reviewRequired: boolean }
 export interface FollowUpSummary { pendingVisits: number; unreadMessages: number; openReturns: number }
 
@@ -39,6 +40,7 @@ export const loadHistory = async (animalId: string, page: number) => {
   if (animalId) params.set('animalId', animalId)
   return (await request<Page<HistoryEntry>>(`/adoptions/history?${params}`)).data
 }
+export const lookupAccount = async (account: string) => (await request<AccountRef>(`/accounts/lookup?account=${encodeURIComponent(account)}`)).data
 export const loadCredit = async (userId: string) => (await request<CreditDecision[]>(`/users/${userId}/credit-decisions`)).data
 export const loadFollowUpSummary = async () => (await request<FollowUpSummary>('/followup/summary')).data
 

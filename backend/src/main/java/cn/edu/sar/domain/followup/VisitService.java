@@ -33,17 +33,28 @@ public class VisitService {
     @Transactional
     public VisitPlan createVisits(long adoptionId, Instant effectiveAt, Long reviewerId) {
         if (adoptionId <= 0) throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", "领养编号无效");
+        Long reviewer = assignableReviewer(reviewerId);
         Instant base = effectiveAt == null ? clock.instant() : effectiveAt;
         var ids = new ArrayList<Long>(OFFSETS.length);
         int created = 0;
         for (int i = 0; i < OFFSETS.length; i++) {
             int sequence = i + 1;
             boolean exists = repo.visitBySequence(adoptionId, sequence, false) != null;
-            ids.add(repo.ensureVisit(adoptionId, sequence, base.plus(Duration.ofDays(OFFSETS[i])), reviewerId));
+            ids.add(repo.ensureVisit(adoptionId, sequence, base.plus(Duration.ofDays(OFFSETS[i])), reviewer));
             if (!exists) created++;
         }
         return new VisitPlan(List.copyOf(ids), created);
     }
+    /** 只有有效志愿者才能当核验人；交接前的照护人若是工作人员或已停用，退化为系统生成，由领养管理员核验。 */
+    private Long assignableReviewer(Long candidate) {
+        if (candidate == null || candidate <= 0) return null;
+        try {
+            return "ACTIVE".equals(access.load(candidate).volunteerState()) ? candidate : null;
+        } catch (RuntimeException absent) {
+            return null;
+        }
+    }
+
     /** 分钟扫描：到应访日提醒一次，逾期后提醒并把计划标为逾期；待补充的按“要求补充满三日”再提醒一次。 */
     @Transactional
     public int remindVisits(Instant now) {

@@ -704,6 +704,16 @@ public class AnimalCareService implements AnimalCareFacts {
                 "auditId", Long.toString(audit), "reasonCode", "RESERVATION_RELEASED"));
     }
 
+    /**
+     * 交接前的当前照护人；完成后 keeper 会变成领养人，所以调用方必须先取再调 finishCareForAdoption。
+     * 只读，不锁行，也不做资格校验。
+     */
+    public long caretakerOf(long animalId) {
+        Animal animal = animals.find(animalId, false);
+        if (animal == null) throw new BusinessException(HttpStatus.NOT_FOUND, "ANIMAL_NOT_FOUND", "动物档案不存在");
+        return animal.keeperId() == null ? 0 : animal.keeperId();
+    }
+
     /** D 完成领养交接时调用：先锁动物行，再把责任转给领养人。 */
     @Transactional
     public void finishCareForAdoption(long actor, long animalId, long adopterId, long adoptionId) {

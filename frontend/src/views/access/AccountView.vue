@@ -38,7 +38,7 @@ async function next(delta: number) { page.value += delta; await action(load) }
 onMounted(() => action(load))
 </script>
 <template>
-  <section class="page-heading"><div><p class="eyebrow">账户与访问</p><h1>个人账户</h1><p v-if="currentUser" class="lead">{{ currentUser.account }} · {{ currentUser.roles.map(roleLabel).join('、') }}</p></div></section>
+  <section class="page-heading"><div><p class="eyebrow">账户与访问</p><h1>个人账户</h1><p v-if="currentUser" class="lead">{{ currentUser.account }} · 编号 #{{ currentUser.id }} · 资料版本 v{{ currentUser.version }} · {{ currentUser.roles.map(roleLabel).join('、') }}</p></div></section>
   <p v-if="error" class="error-message" role="alert">{{ error }}</p><p v-if="notice" class="success-message" role="status">{{ notice }}</p>
   <div v-if="currentUser" class="account-grid">
     <section class="form-panel"><h2>个人资料</h2><form @submit.prevent="saveProfile"><label>昵称<input v-model="profile.nickname" required minlength="2" maxlength="20" autocomplete="nickname" /></label><label>联系方式<input v-model="profile.contact" maxlength="100" autocomplete="tel" placeholder="仅用于本人资料管理" /></label><button class="primary-button" :disabled="busy">保存资料</button></form></section>

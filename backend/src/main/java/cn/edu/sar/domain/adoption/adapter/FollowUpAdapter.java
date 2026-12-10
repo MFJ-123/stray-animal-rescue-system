@@ -27,8 +27,8 @@ public class FollowUpAdapter implements FollowUpPort {
     }
 
     @Override
-    public void createVisitsForAdoption(long adoptionId, long animalId, long applicantId, Instant handoverAt) {
-        // 序号 1/2/3 由 E 负责，D 只提供交接时刻；reviewerId 为 null 表示系统生成。
-        visits.createVisits(adoptionId, handoverAt, null);
+    public void createVisitsForAdoption(long adoptionId, long animalId, long applicantId, Instant handoverAt, Long reviewerId) {
+        // 序号 1/2/3 由 E 负责，D 提供交接时刻与交接前的临时照护人；E 会剔除无效志愿者后落库。
+        visits.createVisits(adoptionId, handoverAt, reviewerId);
     }
 }

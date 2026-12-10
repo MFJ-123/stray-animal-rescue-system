@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { errorText, hasRole, refreshMe } from '../../api/access'
-import { creditCommand, creditReviewCommand, creditState, dueText, loadCredit, type CreditDecision } from '../../api/followup'
+import { currentUser, errorText, hasRole, refreshMe } from '../../api/access'
+import { creditCommand, creditReviewCommand, creditState, dueText, loadCredit, lookupAccount, type AccountRef, type CreditDecision } from '../../api/followup'
 
-const busy = ref(false), error = ref(''), notice = ref(''), userId = ref('')
-const items = ref<CreditDecision[]>([])
-const decide = ref({ userId: '', animalId: '', adoptionId: '', sourceType: 'RETURN_CASE', sourceId: '', basis: '', decision: 'LIMITED' as 'LIMITED' | 'CLEARED', version: '' })
-const review = ref({ id: '', state: 'CLEARED' as 'LIMITED' | 'CLEARED', reason: '', version: '' })
+const busy = ref(false), error = ref(''), notice = ref('')
+const mine = ref<CreditDecision[]>([])
+const target = ref<AccountRef | null>(null)
+const others = ref<CreditDecision[]>([])
+const account = ref('')
+const decide = ref({ animalId: '', adoptionId: '', sourceType: 'RETURN_CASE', sourceId: '', basis: '', decision: 'LIMITED' as 'LIMITED' | 'CLEARED' })
+const review = ref({ id: '', state: 'CLEARED' as 'LIMITED' | 'CLEARED', reason: '' })
 let pending: ReturnType<typeof creditCommand> | ReturnType<typeof creditReviewCommand> | null = null
 
 async function action(work: () => Promise<void>) {
@@ -19,51 +22,72 @@ const num = (value: string, label: string, allowZero = false) => {
   if (!Number.isSafeInteger(parsed) || parsed < 0 || (!allowZero && parsed === 0)) throw new Error(`请填写有效的${label}`)
   return parsed
 }
-const lookup = () => action(async () => { items.value = await loadCredit(String(num(userId.value, '用户编号'))) })
+/** 我的信用：编号与资料版本都取自当前登录账户，不需要自己记。 */
+const loadMine = () => currentUser.value ? loadCredit(currentUser.value.id) : Promise.resolve([] as CreditDecision[])
+async function lookup() {
+  await action(async () => {
+    const found = await lookupAccount(account.value.trim())
+    target.value = found; others.value = await loadCredit(found.id)
+  })
+}
 const submit = () => action(async () => {
-  pending ??= creditCommand(num(decide.value.userId, '用户编号'), num(decide.value.animalId, '动物编号'),
+  if (!target.value) throw new Error('请先按账号查询被登记的用户')
+  pending ??= creditCommand(Number(target.value.id), num(decide.value.animalId, '动物编号'),
     num(decide.value.adoptionId, '领养编号', true), decide.value.sourceType.trim().toUpperCase(),
     num(decide.value.sourceId, '来源事实编号'), decide.value.basis.trim(), decide.value.decision,
-    num(decide.value.version, '账户资料版本', true))
+    target.value.version)
   const result = await pending.submit()
   notice.value = result.data.reviewRequired ? '同一事实已限制过一次，本次只提示人工复核。' : '信用决定已登记。'
-  pending = null; await lookup()
+  pending = null; await lookup(); mine.value = await loadMine()
 })
 const submitReview = () => action(async () => {
-  const target = items.value.find(item => item.id === review.value.id)
-  if (!target) throw new Error('请选择待复核的信用决定')
-  pending ??= creditReviewCommand(target.id, review.value.state, review.value.reason.trim(),
-    num(review.value.version, '账户资料版本', true))
+  if (!target.value) throw new Error('请先按账号查询该用户')
+  const found = others.value.find(item => item.id === review.value.id)
+  if (!found) throw new Error('请选择待复核的信用决定')
+  pending ??= creditReviewCommand(found.id, review.value.state, review.value.reason.trim(), target.value.version)
   await pending.submit()
   notice.value = review.value.state === 'CLEARED' ? '已解除限制，允许重新申请。' : '限制维持不变。'
-  review.value = { id: '', state: 'CLEARED', reason: '', version: '' }; pending = null; await lookup()
+  review.value = { id: '', state: 'CLEARED', reason: '' }; pending = null; await lookup(); mine.value = await loadMine()
 })
-onMounted(() => action(async () => { await refreshMe() }))
+onMounted(() => action(async () => { await refreshMe(); mine.value = await loadMine() }))
 </script>
 <template>
   <section class="page-heading"><div><p class="eyebrow">退养与回访</p><h1>信用跟进与复核</h1><p class="lead">同一事实只登记一次；累计再次限制只提示人工复核，复核记录保留原决定。</p></div></section>
   <p v-if="error" class="error-message" role="alert">{{ error }}</p><p v-if="notice" class="success-message" role="status">{{ notice }}</p>
-  <section class="form-panel"><h2>按用户查询</h2>
-    <form class="audit-filters" @submit.prevent="lookup"><label>用户编号<input v-model="userId" inputmode="numeric" pattern="[1-9][0-9]*" required /></label><button class="primary-button" :disabled="busy">查询信用记录</button></form>
-    <p v-if="!items.length" class="field-help">本人可查询自己的信用记录，管理员可查询他人。</p>
-    <article v-for="item in items" :key="item.id" class="history-item">
+  <section class="form-panel"><h2>我的信用</h2>
+    <p class="field-help">当前账号：{{ currentUser?.nickname }}（编号 #{{ currentUser?.id }}，资料版本 v{{ currentUser?.version }}）。限制只在领养资格上生效，退养与回访入口始终保留。</p>
+    <p v-if="!mine.length" class="field-help">暂无信用决定。</p>
+    <article v-for="item in mine" :key="item.id" class="history-item">
+      <div><strong>决定 #{{ item.id }} · {{ creditState(item.state) }}</strong><span v-if="item.reviewRequired" class="module-state">需人工复核</span></div>
+      <p class="preserve-text">{{ item.reason }}</p>
+      <small>依据事件 #{{ item.eventId }} · {{ dueText(item.createdAt) }}{{ item.parentId ? ` · 复核原决定 #${item.parentId}` : '' }}</small>
+    </article>
+  </section>
+  <section v-if="hasRole('ADOPTION_ADMIN')" class="form-panel"><h2>查询他人信用</h2>
+    <form class="audit-filters" @submit.prevent="lookup"><label>账号<input v-model="account" required minlength="3" maxlength="50" placeholder="如 user01，不需要自己记编号。" /></label><button class="primary-button" :disabled="busy">查询</button></form>
+    <p v-if="target" class="field-help">已选中 {{ target.nickname }}（账号 {{ target.account }}）：用户编号 #{{ target.id }}，资料版本 v{{ target.version }}。</p>
+    <p v-if="target && !others.length" class="field-help">该用户暂无信用决定。</p>
+    <article v-for="item in others" :key="item.id" class="history-item">
       <div><strong>决定 #{{ item.id }} · {{ creditState(item.state) }}</strong><span v-if="item.reviewRequired" class="module-state">需人工复核</span></div>
       <p class="preserve-text">{{ item.reason }}</p>
       <small>用户 #{{ item.userId }} · 依据事件 #{{ item.eventId }} · 经办人 #{{ item.actorId }} · {{ dueText(item.createdAt) }}{{ item.parentId ? ` · 复核原决定 #${item.parentId}` : '' }}</small>
-      <div v-if="item.state === 'REVIEW' && hasRole('ADOPTION_ADMIN')"><button class="secondary-button" :disabled="busy" @click="review = { id: item.id, state: 'CLEARED', reason: '', version: '' }">办理复核</button></div>
+      <div v-if="item.state === 'REVIEW'"><button class="secondary-button" :disabled="busy" @click="review = { id: item.id, state: 'CLEARED', reason: '' }">办理复核</button></div>
     </article>
   </section>
+  <section v-else-if="hasRole('SYSTEM_ADMIN')" class="form-panel"><h2>查询他人信用</h2>
+    <p class="field-help">系统管理员只能查看本人信用明细；他人明细仅领养管理员可见（验收用例 TC-21 的越权约束）。</p>
+  </section>
   <section v-if="hasRole('ADOPTION_ADMIN')" class="form-panel"><h2>登记信用决定</h2>
-    <p class="field-help">限制生效时会终止未结申请、取消预约并释放预留，但退养与回访入口继续保留。</p>
-    <form @submit.prevent="submit">
-      <label>用户编号<input v-model="decide.userId" inputmode="numeric" pattern="[1-9][0-9]*" required /></label>
+    <p class="field-help">限制生效时会终止未结申请、取消预约并释放预留，但退养与回访入口继续保留。用户与版本取自上面的账号查询结果。</p>
+    <p v-if="!target" class="field-help">先在上方按账号查询被登记的用户，编号和资料版本会自动带出。</p>
+    <form v-else @submit.prevent="submit">
+      <label>用户<input :value="`${target.nickname}（#${target.id}，v${target.version}）`" disabled /></label>
       <label>动物编号<input v-model="decide.animalId" inputmode="numeric" pattern="[1-9][0-9]*" required /></label>
       <label>领养编号<input v-model="decide.adoptionId" inputmode="numeric" pattern="[0-9]*" placeholder="没有关联领养时留空。" /></label>
       <label>来源事实类型<input v-model="decide.sourceType" maxlength="32" required placeholder="如 RETURN_CASE、VISIT" /></label>
       <label>来源事实编号<input v-model="decide.sourceId" inputmode="numeric" pattern="[1-9][0-9]*" required /></label>
       <label>判断依据<textarea v-model="decide.basis" required maxlength="500" rows="3" /></label>
       <label>结论<select v-model="decide.decision"><option value="LIMITED">限制领养资格</option><option value="CLEARED">解除限制</option></select></label>
-      <label>账户资料版本<input v-model="decide.version" inputmode="numeric" pattern="[0-9]*" required placeholder="取自账户当前版本号。" /></label>
       <button class="primary-button" :disabled="busy">提交决定</button>
     </form>
   </section>
@@ -72,7 +96,6 @@ onMounted(() => action(async () => { await refreshMe() }))
     <form @submit.prevent="submitReview">
       <label>复核结论<select v-model="review.state"><option value="CLEARED">解除限制</option><option value="LIMITED">维持限制</option></select></label>
       <label>复核说明<textarea v-model="review.reason" required maxlength="500" rows="3" /></label>
-      <label>账户资料版本<input v-model="review.version" inputmode="numeric" pattern="[0-9]*" required /></label>
       <button class="primary-button" :disabled="busy">提交复核</button>
     </form>
   </section>

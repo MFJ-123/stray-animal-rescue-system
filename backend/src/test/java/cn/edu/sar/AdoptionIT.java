@@ -153,6 +153,7 @@ class AdoptionIT {
         var competitor = adoptions.submit(id(user()), animal, "同样希望领养，希望被优先考虑。", "req-submit-8");
         var reserved = adoptions.review(admin, num(first.id()), "APPROVE", "", 3, first.version(), "req-review-7");
 
+        stub.caretaker = 990001L;
         adoptions.acknowledgeCondition(id(adopter), num(reserved.id()), 3);
         adoptions.confirmHandover(id(adopter), num(reserved.handoverId()), 0, "req-confirm-3");
         var handover = repo.handover(num(reserved.handoverId()), false);
@@ -167,6 +168,7 @@ class AdoptionIT {
         assertThat(count("SELECT COUNT(*) FROM outbox_event WHERE event_type='ADOPTION_HANDED_OVER'")).isGreaterThanOrEqualTo(1);
         assertThat(stub.careTransfers.get()).isEqualTo(1);
         assertThat(stub.visitCreates.get()).isEqualTo(1);
+        assertThat(stub.lastReviewer).as("回访默认指派交接前的临时照护人").isEqualTo(990001L);
     }
 
     @Test void restrictedApplicantIsRejectedAtSubmitAndReview() {
@@ -254,17 +256,21 @@ class AdoptionIT {
         final AtomicInteger eligibleChecks = new AtomicInteger();
         final AtomicInteger careTransfers = new AtomicInteger();
         final AtomicInteger visitCreates = new AtomicInteger();
+        volatile long caretaker = 0;           // 交接前的临时照护人
+        volatile Long lastReviewer;            // D 传给 E 的默认核验人
         final java.util.concurrent.atomic.AtomicLong conditionVersion = new java.util.concurrent.atomic.AtomicLong(1);
         volatile boolean blocked = false;      // 模拟申请人被限制
         volatile boolean failVisits = false;   // 模拟回访创建失败
 
         void reset() {
             adoptableChecks.set(0); eligibleChecks.set(0); careTransfers.set(0); visitCreates.set(0);
+            caretaker = 0; lastReviewer = null;
             conditionVersion.set(1); blocked = false; failVisits = false;
         }
 
         public boolean animalAvailable() { return true; }
         public void requireAdoptable(long animalId) { adoptableChecks.incrementAndGet(); }
+        public long caretakerOf(long animalId) { return caretaker; }
         public void finishCareForAdoption(long actor, long animalId, long adopterId, long adoptionId) { careTransfers.incrementAndGet(); }
         public void reserve(long actor, long animalId) { }
         public void releaseReservation(long actor, long animalId, String reason) { }
@@ -283,8 +289,8 @@ class AdoptionIT {
                     org.springframework.http.HttpStatus.CONFLICT, "CONDITION_VERSION_CONFLICT",
                     "领养条件已更新", java.util.Map.of("currentVersion", conditionVersion.get()));
         }
-        public void createVisitsForAdoption(long adoptionId, long animalId, long applicantId, Instant handoverAt) {
-            visitCreates.incrementAndGet();
+        public void createVisitsForAdoption(long adoptionId, long animalId, long applicantId, Instant handoverAt, Long reviewerId) {
+            visitCreates.incrementAndGet(); lastReviewer = reviewerId;
             if (failVisits) throw new IllegalStateException("回访计划创建失败");
         }
         public void releaseReservationForAnimal(long animalId, String reason) { }

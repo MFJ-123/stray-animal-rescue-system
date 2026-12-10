@@ -76,6 +76,19 @@ public class AccessService {
         }).toList();
         return new Page<>(items,repo.searchCount(keyword),page,size);
     }
+    /**
+     * 跨模块表单按账号精确查人：返回编号、资料版本等，供信用登记等页面预填。
+     * 管理角色可查他人；其他人只能查自己，避免普通用户拿它探测账号是否存在。
+     */
+    public User lookup(long actor, String account) {
+        String name = account == null ? "" : account.trim();
+        if (name.isEmpty()) throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", "请填写账号");
+        Account found = repo.byName(name);
+        if (found == null) throw new BusinessException(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND", "账号不存在");
+        if (found.id() != actor && currentAccess.load(actor).roles().stream().noneMatch(MANAGEMENT_ROLES::contains))
+            throw new BusinessException(HttpStatus.FORBIDDEN, "FORBIDDEN", "只有管理角色可以查询他人账号");
+        return me(found.id());
+    }
     @Transactional
     public User roles(long actor,long target,List<String> roles,long expected,String reason,String requestId) {
         repo.jdbc().queryForList("SELECT id FROM access_admin_guard WHERE id=1 FOR UPDATE");
