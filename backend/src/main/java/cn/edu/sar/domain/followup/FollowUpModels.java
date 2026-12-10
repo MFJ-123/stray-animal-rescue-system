@@ -12,13 +12,18 @@ public final class FollowUpModels {
     /** version 是反馈自身的版本：首次提交为 1，每被要求补充后重新提交再加一（SAR-SYS-0034 返回“反馈版本”）。 */
     public record Feedback(long id, long visitId, long authorId, String detail, int version, String decision, String opinion,
                            List<Long> attachmentIds, Long replacesId, Instant submittedAt) {}
+    /**
+     * 回访对应的动物与领养人快照，用于列表与详情展示；领养编号没有对应领养记录时整段为空。
+     * 只读地联表取展示字段，不参与任何判定。
+     */
+    public record VisitSubject(Long animalId, String animalName, Long adopterId, String adopterAccount, String adopterNickname) {}
     /** feedbackVersion 是最新一条反馈的版本，尚无反馈时为 0。 */
-    public record VisitDetail(Visit visit, List<Feedback> feedbacks, int feedbackVersion) {}
+    public record VisitDetail(Visit visit, List<Feedback> feedbacks, int feedbackVersion, VisitSubject subject) {}
     /**
      * 列表行：回访加上“我与它是什么关系”，供界面决定显示提交反馈还是核验入口。
      * ADOPTER 当前领养人，REVIEWER 被指定的核验人，ADMIN 管理角色，OTHER 其他可见者。
      */
-    public record VisitRow(Visit visit, String relation) {}
+    public record VisitRow(Visit visit, String relation, VisitSubject subject) {}
     /** 回访计划可由交接流程或补建入口触发，重放只返回既有编号。 */
     public record VisitPlan(List<Long> visitIds, int created) {}
     public record ReturnCase(long id, long adoptionId, String reason, String state, Long receiverId,

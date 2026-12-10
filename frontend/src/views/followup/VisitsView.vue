@@ -61,6 +61,7 @@ onMounted(() => action(async () => { await refreshMe(); await load() }))
     <p v-if="!rows.length" class="field-help">当前条件下没有回访计划。</p>
     <article v-for="row in rows" :key="row.visit.id" class="history-item">
       <div><strong>第 {{ row.visit.sequenceNo }} 次回访 · 领养 #{{ row.visit.adoptionId }}</strong><span class="module-state">{{ visitState(row.visit.state) }}</span><span class="module-state">{{ relationLabel(row.relation) }}</span><span v-if="row.visit.overdue" class="module-state">已逾期</span></div>
+      <p v-if="row.subject" class="field-help">动物 {{ row.subject.animalName || '—' }}（档案 #{{ row.subject.animalId }}） · 领养人 {{ row.subject.adopterNickname || '—' }}（{{ row.subject.adopterAccount }} · #{{ row.subject.adopterId }}）</p>
       <p>应访日：{{ dueText(row.visit.dueAt) }}</p>
       <div><button class="secondary-button" :disabled="busy" @click="open(row.visit.id)">查看回访 #{{ row.visit.id }}</button></div>
     </article>
@@ -68,7 +69,7 @@ onMounted(() => action(async () => { await refreshMe(); await load() }))
   </section>
   <section v-if="detail" class="form-panel" aria-label="回访详情">
     <h2>回访 #{{ detail.visit.id }} · {{ visitState(detail.visit.state) }}</h2>
-    <p class="field-help">领养 #{{ detail.visit.adoptionId }} · 应访日 {{ dueText(detail.visit.dueAt) }} · 回访人 #{{ detail.visit.reviewerId }} · 计划版本 {{ detail.visit.version }}</p>
+    <p class="field-help">领养 #{{ detail.visit.adoptionId }}<template v-if="detail.subject"> · 动物 {{ detail.subject.animalName || '—' }}（档案 #{{ detail.subject.animalId }}） · 领养人 {{ detail.subject.adopterNickname || '—' }}（{{ detail.subject.adopterAccount }} · #{{ detail.subject.adopterId }}）</template> · 应访日 {{ dueText(detail.visit.dueAt) }} · 回访人 #{{ detail.visit.reviewerId ?? '待指派' }} · 计划版本 {{ detail.visit.version }}</p>
     <p v-if="detail.visit.cancelReason" class="preserve-text">取消原因：{{ detail.visit.cancelReason }}</p>
     <h3>历史反馈（{{ detail.feedbacks.length }}）<small v-if="detail.feedbackVersion"> · 当前版本 Ver{{ detail.feedbackVersion }}</small></h3>
     <article v-for="note in detail.feedbacks" :key="note.id" class="history-item">

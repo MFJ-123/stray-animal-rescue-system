@@ -125,7 +125,8 @@ public class VisitService {
         if (visit == null) throw new BusinessException(HttpStatus.NOT_FOUND, "VISIT_NOT_FOUND", "回访计划不存在");
         if (!mayRead(actor, visit)) throw new BusinessException(HttpStatus.FORBIDDEN, "OBJECT_FORBIDDEN", "无权查看此回访");
         List<Feedback> history = repo.feedbacks(visitId);
-        return new VisitDetail(visit, history, history.isEmpty() ? 0 : history.get(history.size() - 1).version());
+        return new VisitDetail(visit, history, history.isEmpty() ? 0 : history.get(history.size() - 1).version(),
+            repo.subject(visit.adoptionId()));
     }
     /** “我的回访”按参与关系返回：被指定的核验人，或该领养关系的当前领养人。 */
     public Page<VisitRow> list(long actor, boolean mine, Long adoptionId, String state, int page, int size) {
@@ -140,7 +141,7 @@ public class VisitService {
         int offset = (page - 1) * size;
         Set<Long> owned = adopted == null ? Set.of() : Set.copyOf(adopted);
         var items = repo.visits(reviewer, adopted, adoptionId, state, offset, size).stream()
-            .map(visit -> new VisitRow(visit, relationOf(actor, visit, owned, admin))).toList();
+            .map(row -> new VisitRow(row.visit(), relationOf(actor, row.visit(), owned, admin), row.subject())).toList();
         return new Page<>(items, repo.countVisits(reviewer, adopted, adoptionId, state), page, size);
     }
     /** 关系判定沿用上面已取到的角色，避免每行再查一次权限。 */

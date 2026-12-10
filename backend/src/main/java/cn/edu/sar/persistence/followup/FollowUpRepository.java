@@ -24,6 +24,20 @@ public class FollowUpRepository {
         r.getInt("sequence_no"), instant(r, "due_at"), (Long) r.getObject("reviewer_id", Long.class), r.getBoolean("overdue"),
         instant(r, "supplement_at"), r.getString("state"), r.getString("cancel_reason"), r.getLong("version"));
 
+    /** 列表行外加动物/领养人展示字段；领养记录不存在时 subject 为空。 */
+    public record VisitRowData(Visit visit, VisitSubject subject) {}
+    private static final String SUBJECT_COLUMNS = "SELECT v.*, a.animal_id AS subj_animal_id, an.name AS subj_animal_name,"
+        + " a.applicant_id AS subj_adopter_id, acc.account AS subj_adopter_account, acc.nickname AS subj_adopter_nickname"
+        + " FROM visit v LEFT JOIN adoption a ON a.id=v.adoption_id LEFT JOIN animal an ON an.id=a.animal_id"
+        + " LEFT JOIN account acc ON acc.id=a.applicant_id";
+    private final RowMapper<VisitRowData> rowMapper = (r, n) -> {
+        VisitSubject subject = null;
+        Long animalId = (Long) r.getObject("subj_animal_id", Long.class);
+        if (animalId != null) subject = new VisitSubject(animalId, r.getString("subj_animal_name"),
+            (Long) r.getObject("subj_adopter_id", Long.class), r.getString("subj_adopter_account"), r.getString("subj_adopter_nickname"));
+        return new VisitRowData(visitMapper.mapRow(r, n), subject);
+    };
+
     public Visit visit(long id, boolean lock) {
         return jdbc.query("SELECT * FROM visit WHERE id=?" + (lock ? " FOR UPDATE" : ""), visitMapper, id).stream().findFirst().orElse(null);
     }
@@ -34,32 +48,37 @@ public class FollowUpRepository {
      * 回访列表。“我的回访”按参与关系筛选：被指定的核验人，或该领养关系的当前领养人；
      * 传 adoptionId 时再按单条领养关系过滤。领养编号来自 AdoptionFacts，不在此处关联 adoption 表。
      */
-    public List<Visit> visits(Long reviewerId, List<Long> adopterAdoptionIds, Long adoptionId, String state, int offset, int limit) {
+    public List<VisitRowData> visits(Long reviewerId, List<Long> adopterAdoptionIds, Long adoptionId, String state, int offset, int limit) {
         var args = new ArrayList<Object>();
         var where = visitWhere(reviewerId, adopterAdoptionIds, adoptionId, state, args);
         args.add(limit); args.add(offset);
-        return jdbc.query("SELECT * FROM visit" + where + " ORDER BY due_at,id LIMIT ? OFFSET ?", visitMapper, args.toArray());
+        return jdbc.query(SUBJECT_COLUMNS + where + " ORDER BY v.due_at,v.id LIMIT ? OFFSET ?", rowMapper, args.toArray());
+    }
+    /** 单条回访的动物与领养人展示字段。 */
+    public VisitSubject subject(long adoptionId) {
+        return jdbc.query(SUBJECT_COLUMNS + " WHERE v.adoption_id=?", rowMapper, adoptionId).stream()
+            .findFirst().map(VisitRowData::subject).orElse(null);
     }
     public long countVisits(Long reviewerId, List<Long> adopterAdoptionIds, Long adoptionId, String state) {
         var args = new ArrayList<Object>();
-        return jdbc.queryForObject("SELECT COUNT(*) FROM visit" + visitWhere(reviewerId, adopterAdoptionIds, adoptionId, state, args),
+        return jdbc.queryForObject("SELECT COUNT(*) FROM visit v" + visitWhere(reviewerId, adopterAdoptionIds, adoptionId, state, args),
             Long.class, args.toArray());
     }
     private static String visitWhere(Long reviewerId, List<Long> adopterAdoptionIds, Long adoptionId, String state, List<Object> args) {
         var where = new StringBuilder(" WHERE 1=1");
         boolean byAdoption = adopterAdoptionIds != null && !adopterAdoptionIds.isEmpty();
         if (reviewerId != null && byAdoption) {
-            where.append(" AND (reviewer_id=? OR adoption_id IN (").append(placeholders(adopterAdoptionIds.size())).append("))");
+            where.append(" AND (v.reviewer_id=? OR v.adoption_id IN (").append(placeholders(adopterAdoptionIds.size())).append("))");
             args.add(reviewerId);
             args.addAll(adopterAdoptionIds);
         } else if (reviewerId != null) {
-            where.append(" AND reviewer_id=?"); args.add(reviewerId);
+            where.append(" AND v.reviewer_id=?"); args.add(reviewerId);
         } else if (byAdoption) {
-            where.append(" AND adoption_id IN (").append(placeholders(adopterAdoptionIds.size())).append(")");
+            where.append(" AND v.adoption_id IN (").append(placeholders(adopterAdoptionIds.size())).append(")");
             args.addAll(adopterAdoptionIds);
         }
-        if (adoptionId != null) { where.append(" AND adoption_id=?"); args.add(adoptionId); }
-        if (state != null && !state.isEmpty()) { where.append(" AND state=?"); args.add(state); }
+        if (adoptionId != null) { where.append(" AND v.adoption_id=?"); args.add(adoptionId); }
+        if (state != null && !state.isEmpty()) { where.append(" AND v.state=?"); args.add(state); }
         return where.toString();
     }
     private static String placeholders(int count) { return String.join(",", Collections.nCopies(count, "?")); }
