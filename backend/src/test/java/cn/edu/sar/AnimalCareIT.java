@@ -2,6 +2,7 @@ package cn.edu.sar;
 
 import cn.edu.sar.common.security.CurrentAccess;
 import cn.edu.sar.domain.animalcare.AnimalPolicy;
+import cn.edu.sar.domain.animalcare.AnimalCareService;
 import cn.edu.sar.domain.animalcare.CareResponsibilityProvider;
 import cn.edu.sar.persistence.animalcare.AnimalRepository;
 import java.io.IOException;
@@ -30,6 +31,7 @@ class AnimalCareIT {
     @Autowired JdbcTemplate jdbc;
     @Autowired AnimalRepository animals;
     @Autowired AnimalPolicy animalPolicy;
+    @Autowired AnimalCareService care;
     @Autowired CareResponsibilityProvider careResponsibilities;
     @Autowired MockMvc mvc;
     @Value("${sar.attachments.root:./data/attachments}") String attachmentsRoot;
@@ -100,6 +102,30 @@ class AnimalCareIT {
             .map(r -> Long.parseLong(r.objectId())).toList();
         assertThat(firstAfterTransfer.contains(animalId)).isFalse();
         assertThat(secondAfterTransfer.contains(animalId)).isTrue();
+    }
+
+    @Test
+    void pendingTransferIsVisibleToBothPartiesUntilBothConfirm() {
+        long from = insertAccount(), to = insertAccount(), other = insertAccount();
+        long type = jdbc.queryForObject("SELECT id FROM animal_type WHERE code='DOG'", Long.class);
+        long animal = insertAnimal(type, from, "交接测试", "CARE", false);
+        var now = java.time.Instant.now();
+        long transfer = animals.insertTransfer(animal, from, to, now);
+        assertThat(animals.pendingTransfersFor(from)).hasSize(1);
+        assertThat(animals.pendingTransfersFor(to)).hasSize(1);
+        assertThat(animals.pendingTransfersFor(other)).isEmpty();
+        care.confirmTransfer(from, transfer, 0, UUID.randomUUID().toString());
+        assertThat(animals.find(animal, false).keeperId()).isEqualTo(from);
+        assertThat(animals.pendingTransfersFor(to).get(0).fromAt()).isNotNull();
+        care.confirmTransfer(to, transfer, animals.transfer(transfer, false).version(), UUID.randomUUID().toString());
+        assertThat(animals.find(animal, false).keeperId()).isEqualTo(to);
+        assertThat(animals.pendingTransfersFor(from)).isEmpty();
+        assertThat(animals.pendingTransfersFor(to)).isEmpty();
+
+        long cancelled = animals.insertTransfer(animal, to, from, now);
+        animals.cancelTransfer(cancelled, "取消本次交接", now);
+        assertThat(animals.transfer(cancelled, false).state()).isEqualTo("CANCELLED");
+        assertThat(animals.find(animal, false).keeperId()).isEqualTo(to);
     }
 
     private boolean publicReadAllowed(long animalId) {

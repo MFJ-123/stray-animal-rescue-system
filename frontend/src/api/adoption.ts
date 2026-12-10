@@ -30,7 +30,13 @@ export const reviewQueue = (state = '', page = 1) =>
 export const handoverQueue = (page = 1) =>
   request<Page<HandoverView>>(`/adoptions/handovers?page=${page}`)
 
-export const submitApplication = (animalId: number, material: string) =>
+export function parseAnimalCode(value: string): string | null {
+  const match = /^A?0*([1-9]\d*)$/i.exec(value.trim())
+  if (!match || BigInt(match[1]) > 9223372036854775807n) return null
+  return match[1]
+}
+
+export const submitApplication = (animalId: string, material: string) =>
   post<ApplicationView>('/adoptions/applications', { animalId, material, requestKey: createRequestKey() })
 
 export const supplementApplication = (id: string, material: string, expectedVersion: number) =>

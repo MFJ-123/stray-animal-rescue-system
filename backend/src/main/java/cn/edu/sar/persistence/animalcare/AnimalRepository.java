@@ -232,6 +232,13 @@ public class AnimalRepository implements VisibilityFacts {
         return jdbc.query("SELECT t.*,f.nickname AS from_name,o.nickname AS to_name FROM care_transfer t "
             + "JOIN account f ON f.id=t.from_id JOIN account o ON o.id=t.to_id WHERE t.animal_id=? ORDER BY t.id DESC", transferMapper, animalId);
     }
+    public List<CareTransfer> pendingTransfersFor(long actor) {
+        return jdbc.query("SELECT t.*,f.nickname AS from_name,o.nickname AS to_name FROM care_transfer t "
+                + "JOIN account f ON f.id=t.from_id JOIN account o ON o.id=t.to_id "
+                + "WHERE t.state='PENDING' AND (t.from_id=? OR t.to_id=?) ORDER BY t.id DESC",
+            transferMapper, actor, actor);
+    }
+
     public boolean hasLockedPendingTransfer(long animalId) {
         return !jdbc.queryForList("SELECT id FROM care_transfer WHERE open_animal_id=? FOR UPDATE",
             Long.class, animalId).isEmpty();
@@ -253,10 +260,10 @@ public class AnimalRepository implements VisibilityFacts {
         jdbc.update("UPDATE care_transfer SET to_at=?,version=version+1 WHERE id=?", at(now), id);
     }
     public void finishTransfer(long id, Instant now) {
-        jdbc.update("UPDATE care_transfer SET state='CONFIRMED',version=version+1 WHERE id=?", at(now), id);
+        jdbc.update("UPDATE care_transfer SET state='CONFIRMED',version=version+1 WHERE id=?", id);
     }
     public void cancelTransfer(long id, String reason, Instant now) {
-        jdbc.update("UPDATE care_transfer SET state='CANCELLED',reason=?,version=version+1 WHERE id=?", reason, at(now), id);
+        jdbc.update("UPDATE care_transfer SET state='CANCELLED',reason=?,version=version+1 WHERE id=?", reason, id);
     }
     public int remindTransfer(long id, Instant now) {
         return jdbc.update("UPDATE care_transfer SET reminded_at=? WHERE id=? AND reminded_at IS NULL", at(now), id);

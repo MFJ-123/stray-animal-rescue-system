@@ -94,6 +94,11 @@ public class AnimalCareController {
         return ok(care.transfers(actor(request), id), request);
     }
 
+    @GetMapping("/care-transfers/mine")
+    public Object myPendingTransfers(HttpServletRequest request) {
+        return ok(care.myPendingTransfers(actor(request)), request);
+    }
+
     @PostMapping("/care-transfers")
     public Object createTransfer(@RequestBody @Valid CreateTransfer input, HttpServletRequest request) {
         return ok(care.createTransfer(actor(request), input.animalId(), input.toId(), input.requestKey()), request);

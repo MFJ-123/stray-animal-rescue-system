@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { currentUser, errorText, post, type User } from '../../api/access'
 const router = useRouter()
+const route = useRoute()
 const mode = ref<'login' | 'register'>('login')
 const form = reactive({ account: '', password: '', nickname: '' })
 const busy = ref(false), error = ref(''), notice = ref('')
@@ -13,7 +14,9 @@ async function submit() {
       await post('/accounts', { ...form }); mode.value = 'login'; form.password = ''; notice.value = '注册成功，请使用刚才的账号和密码登录。'
     } else {
       currentUser.value = (await post<User>('/sessions', { account: form.account, password: form.password })).data
-      form.password = ''; await router.push('/access')
+      form.password = ''
+      const animalCode = route.query.animalCode
+      await router.push(typeof animalCode === 'string' ? { path: '/adoption', query: { animalCode } } : '/access')
     }
   } catch (e) { error.value = errorText(e) }
   finally { busy.value = false }

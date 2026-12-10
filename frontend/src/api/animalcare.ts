@@ -52,6 +52,7 @@ export const listAnimals = (params: { state?: string; typeId?: string; keyword?:
   request<Page<AnimalSummary>>(`/animals${query(params)}`)
 export const getAnimal = (id: string) => request<AnimalDetail>(`/animals/${id}`)
 export const listCareLogs = (id: string) => request<CareLogItem[]>(`/animals/${id}/care-logs`)
+export const myPendingTransfers = () => request<TransferItem[]>('/care-transfers/mine')
 export const listTransfers = (id: string) => request<TransferItem[]>(`/animals/${id}/transfers`)
 export const listDeathReports = (id: string) => request<DeathReportItem[]>(`/animals/${id}/death-reports`)
 export const listBlockers = (id: string) => request<{ blockers: Blocker[] }>(`/animals/${id}/blockers`)
