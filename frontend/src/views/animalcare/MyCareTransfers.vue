@@ -37,7 +37,7 @@ onMounted(refresh)
     <button type="button" :disabled="busy" @click="refresh">刷新交接单</button>
     <p v-if="notice" role="status">{{ notice }}</p>
     <p v-if="error" class="error-message" role="alert">{{ error }}</p>
-    <p v-if="!error && !busy && !items.length">当前没有办理中的照护交接。</p>
+    <p v-if="!error && !busy && !items.length">当前没有需要你确认的照护交接。只有管理员已发起、状态为 PENDING、且你在“原照护人”或“接收人”一栏时才会出现在这里。</p>
     <article v-for="item in items" :key="item.id" class="history-item">
       <strong>动物档案 A{{ item.animalId.padStart(6, '0') }} · 交接单 #{{ item.id }}</strong>
       <p>原照护人 {{ item.fromName }}（{{ item.fromAt ? '已确认' : '待确认' }}） → 接收人 {{ item.toName }}（{{ item.toAt ? '已确认' : '待确认' }}）</p>
