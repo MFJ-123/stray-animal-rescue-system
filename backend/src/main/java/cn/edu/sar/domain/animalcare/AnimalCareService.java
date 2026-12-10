@@ -583,6 +583,10 @@ public class AnimalCareService implements AnimalCareFacts {
         return animals.careLogs(animalId);
     }
 
+    public List<CareTransfer> myPendingTransfers(long actor) {
+        return animals.pendingTransfersFor(actor);
+    }
+
     public List<CareTransfer> transfers(long actor, long animalId) {
         objects.require(actor, "ANIMAL", Long.toString(animalId), "READ");
         Instant now = clock.instant();

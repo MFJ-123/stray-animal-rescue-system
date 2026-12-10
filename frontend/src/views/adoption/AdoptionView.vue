@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { currentUser, errorText, hasRole, refreshMe } from '../../api/access'
 import { ApiError } from '../../api/client'
 import {
-  acknowledgeCondition, applicationStateLabel, confirmHandover, handoverQueue, myApplications,
+  parseAnimalCode, acknowledgeCondition, applicationStateLabel, confirmHandover, handoverQueue, myApplications,
   reviewApplication, reviewQueue, submitApplication, supplementApplication, withdrawApplication,
   type ApplicationView, type HandoverView,
 } from '../../api/adoption'
@@ -14,7 +14,8 @@ const busy = ref(false), error = ref(''), notice = ref('')
 const isAdmin = computed(() => hasRole('ADOPTION_ADMIN'))
 const tab = ref<'mine' | 'review' | 'handover'>('mine')
 
-const form = reactive({ animalId: '', material: '' })
+const initialCode = useRoute().query.animalCode
+const form = reactive({ animalId: typeof initialCode === 'string' ? initialCode : '', material: '' })
 const supplementing = ref<ApplicationView | null>(null)
 const supplementText = ref('')
 const reviewNote = ref<Record<string, string>>({})
@@ -29,7 +30,7 @@ async function action(work: () => Promise<void>) {
   catch (e) {
     // 版本过期通常是因为管理员或另一方刚改过数据，自动重载当前页签，避免用户拿旧版本反复失败。
     if (e instanceof ApiError && ['VERSION_CONFLICT', 'CONDITION_VERSION_CONFLICT'].includes(e.code)) await refreshCurrent()
-    error.value = errorText(e)
+    error.value = e instanceof Error && !(e instanceof ApiError) ? e.message : errorText(e)
   } finally { busy.value = false }
 }
 
@@ -59,8 +60,11 @@ async function loadHandovers() {
 }
 async function load() {
   const user = await refreshMe()
-  if (!user) { await router.push('/login'); return }
-  if (isAdmin.value) tab.value = 'review'
+  if (!user) {
+    await router.push({ path: '/login', query: form.animalId ? { animalCode: form.animalId } : {} })
+    return
+  }
+  if (isAdmin.value && !form.animalId) tab.value = 'review'
   await Promise.all([loadMine(), loadQueue(), loadHandovers()])
 }
 
@@ -68,8 +72,8 @@ async function load() {
 watch(tab, () => action(refreshCurrent))
 
 const submit = () => action(async () => {
-  const animalId = Number(form.animalId)
-  if (!Number.isSafeInteger(animalId) || animalId <= 0) throw new Error('请填写正确的动物编号')
+  const animalId = parseAnimalCode(form.animalId)
+  if (!animalId) throw new Error('请填写动物档案编号，例如 A000001 或 1')
   await submitApplication(animalId, form.material.trim())
   form.material = ''; form.animalId = ''
   notice.value = '申请已提交，等待领养管理员审核。'
@@ -117,7 +121,7 @@ onMounted(() => action(load))
 
 <template>
   <section class="page-heading"><div><p class="eyebrow">领养申请</p><h1>领养申请与交接</h1>
-    <p class="lead">提交申请、补充材料、等待审核与预留；预留 7 个自然日，到期自动释放。双方确认后生成一条领养记录。</p></div></section>
+    <p class="lead">提交申请、补充材料、等待审核与预留；预留 7 个自然日，到期自动释放。申请人和领养管理员分别确认交接后生成领养记录。</p></div></section>
   <p v-if="error" class="error-message" role="alert">{{ error }}</p>
   <p v-if="notice" class="success-message" role="status">{{ notice }}</p>
 
@@ -131,7 +135,7 @@ onMounted(() => action(load))
     <div class="form-panel"><h2>提交领养申请</h2>
       <p class="field-help">填写动物编号（动物档案由动物与照护模块维护）。说明饲养条件、家庭成员意见与可承诺的照护安排。</p>
       <form @submit.prevent="submit">
-        <label>动物编号<input v-model="form.animalId" inputmode="numeric" required maxlength="18" placeholder="例如 1001" /></label>
+        <label>动物编号<input v-model="form.animalId" required maxlength="24" placeholder="例如 A000001 或 1" /></label>
         <label>申请说明<textarea v-model="form.material" required minlength="10" maxlength="1000" rows="4" placeholder="10 至 1000 字"></textarea></label>
         <button class="primary-button" :disabled="busy">提交申请</button>
       </form>
