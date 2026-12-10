@@ -58,7 +58,7 @@ onMounted(() => { void loadPage() })
       <button class="b-primary" :disabled="loading">筛选线索</button>
     </form>
 
-    <div v-if="selected" class="b-panel b-selected">
+    <div v-if="selected" v-reveal="selected" class="b-panel b-selected">
       <div class="b-row"><h2>公开线索详情</h2><button type="button" class="b-button" @click="router.replace('/clue')">关闭详情</button></div>
       <p v-if="detail.issue.value" class="error-message" role="alert">{{ detail.issue.value }}</p>
       <p v-else-if="detail.busy.value" class="b-help">正在读取线索…</p>
@@ -68,6 +68,7 @@ onMounted(() => { void loadPage() })
           <span v-if="result.state" class="b-state" :data-state="result.state">{{ label(result.state) }}</span>
         </div>
         <p class="b-text">{{ result.publicSummary }}</p>
+        <RouterLink class="b-link" :to="{ path: '/operations/reports', query: { objectType: 'CLUE', objectId: selected } }">举报此线索</RouterLink>
         <p v-if="result.publishedAt" class="b-help">发布于 {{ dateLabel(result.publishedAt) }}</p>
         <p v-if="result.updatedAt" class="b-help">更新于 {{ dateLabel(result.updatedAt) }}</p>
         <BFeedback :action="action" />
@@ -75,7 +76,7 @@ onMounted(() => { void loadPage() })
           <button v-if="followState[selected || ''] !== true" class="b-primary" :disabled="action.busy.value || action.retryable.value" @click="toggleFollow(true)">关注线索</button>
           <button v-if="followState[selected || ''] !== false" class="b-button" :disabled="action.busy.value || action.retryable.value" @click="toggleFollow(false)">取消关注</button>
         </div>
-        <RouterLink v-else class="b-link" to="/login">登录后关注线索</RouterLink>
+        <RouterLink v-else class="b-link" :to="{ path: '/login', query: { next: route.fullPath } }">登录后关注线索</RouterLink>
       </template>
     </div>
 

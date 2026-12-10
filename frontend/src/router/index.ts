@@ -1,4 +1,5 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
+import { currentUser, refreshMe } from '../api/access'
 import { businessRoutes } from './modules/business'
 
 export const router = createRouter({
@@ -20,6 +21,24 @@ export const router = createRouter({
     { path: '/access/volunteers', component: () => import('../views/access/ManageView.vue'), meta: { title: '志愿者资格管理', manageKind: 'volunteers' } },
     { path: '/:pathMatch(.*)*', component: () => import('../views/NotFoundView.vue'), meta: { title: '页面不存在' } },
   ],
-  scrollBehavior: () => ({ top: 0 }),
+  scrollBehavior(to, from, saved) {
+    if (saved) return saved
+    return to.path !== from.path ? { top: 0 } : false
+  },
 })
+
+let sessionChecked = false
+router.beforeEach(async to => {
+  if (!sessionChecked) {
+    try {
+      await refreshMe()
+      sessionChecked = true
+    } catch {
+      // 登录页仍可用于连接恢复后的重试。
+    }
+  }
+  if (to.path === '/login' || currentUser.value) return true
+  return { path: '/login', query: { next: to.fullPath } }
+})
+
 router.afterEach(to => { document.title = `${String(to.meta.title)} · 流浪动物救助系统` })

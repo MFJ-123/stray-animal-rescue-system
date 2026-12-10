@@ -24,7 +24,7 @@ onMounted(() => action(async () => { await refreshMe(); await load() }))
 </script>
 <template>
   <section class="page-heading"><div><p class="eyebrow">消息与运营</p><h1>业务统计</h1><p class="lead">按线索提交、任务完成、领养交接与回访应访日聚合；只导出汇总，不含个人身份信息。</p></div></section>
-  <p v-if="error" class="error-message" role="alert">{{ error }}</p><p v-if="notice" class="success-message" role="status">{{ notice }}</p>
+  <ActionFeedback :error="error" :notice="notice" />
   <section class="form-panel"><h2>统计条件</h2>
     <form class="audit-filters" @submit.prevent="load">
       <label>维度<select v-model="dimension"><option value="FOLLOWUP">退养与回访</option><option value="CLUE">救助线索</option><option value="TASK">救助任务</option><option value="ADOPTION">领养申请</option></select></label>

@@ -1,6 +1,9 @@
 package cn.edu.sar;
 
 import cn.edu.sar.common.security.CurrentAccess;
+import cn.edu.sar.domain.access.AccessService;
+import cn.edu.sar.domain.access.SessionService;
+import jakarta.servlet.http.Cookie;
 import cn.edu.sar.domain.animalcare.AnimalPolicy;
 import cn.edu.sar.domain.animalcare.AnimalCareService;
 import cn.edu.sar.domain.animalcare.CareResponsibilityProvider;
@@ -34,6 +37,8 @@ class AnimalCareIT {
     @Autowired AnimalCareService care;
     @Autowired CareResponsibilityProvider careResponsibilities;
     @Autowired MockMvc mvc;
+    @Autowired SessionService sessions;
+    @Autowired AccessService access;
     @Value("${sar.attachments.root:./data/attachments}") String attachmentsRoot;
 
     @Test
@@ -59,6 +64,9 @@ class AnimalCareIT {
 
     @Test
     void publicAttachmentHttpUsesNoStoreAndRejectsOldRepublishedPhoto() throws Exception {
+        String readerName = "rd" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        access.register(readerName, "ReaderTest123", "普通用户");
+        Cookie reader = new Cookie(SessionService.COOKIE, sessions.login(readerName, "ReaderTest123", readerName).token());
         long publisher = insertAccount();
         long typeId = jdbc.queryForObject("SELECT id FROM animal_type WHERE code='DOG'", Long.class);
         long animalId = insertAnimal(typeId, publisher, "重新发布照片", "AVAILABLE", false);
@@ -71,10 +79,10 @@ class AnimalCareIT {
         Path currentFile = writePublicFile(currentPhoto);
 
         try {
-            mvc.perform(get("/api/v1/public/attachments/{id}", currentPhoto))
+            mvc.perform(get("/api/v1/public/attachments/{id}", currentPhoto).cookie(reader))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"));
-            mvc.perform(get("/api/v1/public/attachments/{id}", oldPhoto))
+            mvc.perform(get("/api/v1/public/attachments/{id}", oldPhoto).cookie(reader))
                 .andExpect(status().isForbidden());
         } finally {
             Files.deleteIfExists(oldFile);

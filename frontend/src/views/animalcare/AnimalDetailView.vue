@@ -191,6 +191,8 @@ onMounted(async () => { await load(); await loadVolunteers() })
       <p class="lead" v-if="animal">{{ animal.typeName }} · {{ sexLabel(animal.sex) }}<template v-if="animal.ageEstimate"> · {{ animal.ageEstimate }}</template> · 照护人 {{ animal.keeperName || '未指定' }}</p>
     </div>
     <div class="heading-side" v-if="animal">
+      <RouterLink v-if="animal.state === 'AVAILABLE'" class="text-link" :to="{ path: '/animals/' + animal.id }">查看公开档案</RouterLink>
+      <RouterLink v-if="animal.state === 'AVAILABLE'" class="text-link" :to="{ path: '/operations/reports', query: { objectType: 'ANIMAL', objectId: animal.id } }">举报公开档案</RouterLink>
       <span class="state-badge" :data-state="animal.state">{{ animalStateLabel(animal.state) }}</span>
       <span v-if="animal.deathPending" class="flag warn">死亡待核实</span>
       <span v-if="animal.deathConfirmed" class="flag danger">已确认死亡</span>
@@ -198,8 +200,7 @@ onMounted(async () => { await load(); await loadVolunteers() })
     </div>
   </section>
 
-  <p v-if="error" class="error-message">{{ error }}</p>
-  <p v-if="success" class="success-message">{{ success }}</p>
+  <ActionFeedback :error="error" :notice="success" />
   <p v-if="loading" class="muted">正在加载档案…</p>
 
   <template v-if="animal">

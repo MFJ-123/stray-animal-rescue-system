@@ -54,6 +54,7 @@ onMounted(async () => {
         <h2>想给它一个家？</h2>
         <p class="muted">领养申请由领养管理员审核；提交申请前请确认已阅读当前领养条件。</p>
       </div>
+      <RouterLink class="text-link" :to="{ path: '/operations/reports', query: { objectType: 'ANIMAL', objectId: animal.id } }">举报此动物档案</RouterLink>
       <RouterLink :to="{ path: '/adoption', query: { animalCode: animal.code } }" class="primary-button">前往领养申请 <span>→</span></RouterLink>
     </section>
   </template>

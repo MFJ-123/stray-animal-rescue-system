@@ -102,10 +102,16 @@ class BBackendIT {
     @Test void publicAndPrivateHttpUseRealSessionCsrfAndTypedPayloads() throws Exception {
         var clue = reported();
         String path = "/api/v1/clues/" + clue.clueId();
+        Cookie reader = session(reporter);
+        for (String url : List.of("/api/v1/public/clues", "/api/v1/public/clues/" + clue.clueId(),
+                "/api/v1/public/animals", "/api/v1/public/animals/1", "/api/v1/animals/types", "/api/v1/public/attachments/1")) {
+            mvc.perform(get(url)).andExpect(status().isUnauthorized());
+        }
+        mvc.perform(get("/api/v1/public/animals").cookie(reader)).andExpect(status().isOk());
         mvc.perform(get(path)).andExpect(status().isUnauthorized());
         mvc.perform(get(path).cookie(session(helper))).andExpect(status().isForbidden());
-        mvc.perform(get("/api/v1/public/clues/" + clue.clueId())).andExpect(status().isNotFound());
-        mvc.perform(get("/api/v1/public/clues").param("pageSize", "0")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/v1/public/clues/" + clue.clueId()).cookie(reader)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/public/clues").cookie(reader).param("pageSize", "0")).andExpect(status().isBadRequest());
         var cue = mvc.perform(get("/api/v1/csrf")).andExpect(status().isOk()).andReturn().getResponse();
         var csrf = cue.getCookie("XSRF-TOKEN");
         assertThat(csrf).isNotNull();
@@ -118,16 +124,16 @@ class BBackendIT {
             .contentType("application/json").content(json.writeValueAsString(Map.of("expectedVersion", 0,
                 "decision", "VERIFIED", "publicFields", List.of("publicSummary"), "publicSummary", summary))))
             .andExpect(status().isOk());
-        var detailResponse = mvc.perform(get("/api/v1/public/clues/" + clue.clueId()))
+        var detailResponse = mvc.perform(get("/api/v1/public/clues/" + clue.clueId()).cookie(reader))
             .andExpect(status().isOk()).andReturn().getResponse();
         assertThat(json.readTree(detailResponse.getContentAsByteArray()).get("data"))
             .isEqualTo(json.valueToTree(Map.of("publicSummary", summary)));
-        var listResponse = mvc.perform(get("/api/v1/public/clues").param("keyword", summary))
+        var listResponse = mvc.perform(get("/api/v1/public/clues").cookie(reader).param("keyword", summary))
             .andExpect(status().isOk()).andReturn().getResponse();
         assertThat(json.readTree(listResponse.getContentAsByteArray()).at("/data/items"))
             .isEqualTo(json.valueToTree(List.of(Map.of("publicSummary", summary))));
         for (var filter : Map.of("region", "测试区域", "typeId", id(type), "state", "VERIFIED").entrySet()) {
-            mvc.perform(get("/api/v1/public/clues").param("keyword", summary).param(filter.getKey(), filter.getValue()))
+            mvc.perform(get("/api/v1/public/clues").cookie(reader).param("keyword", summary).param(filter.getKey(), filter.getValue()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(0));
         }
         mvc.perform(get(path).cookie(session(reporter))).andExpect(status().isOk())

@@ -122,8 +122,7 @@ onMounted(() => action(load))
 <template>
   <section class="page-heading"><div><p class="eyebrow">领养申请</p><h1>领养申请与交接</h1>
     <p class="lead">提交申请、补充材料、等待审核与预留；预留 7 个自然日，到期自动释放。申请人和领养管理员分别确认交接后生成领养记录。</p></div></section>
-  <p v-if="error" class="error-message" role="alert">{{ error }}</p>
-  <p v-if="notice" class="success-message" role="status">{{ notice }}</p>
+  <ActionFeedback :error="error" :notice="notice" />
 
   <div class="tab-row">
     <button :class="{ active: tab === 'mine' }" @click="tab = 'mine'">我的申请</button>
@@ -141,7 +140,7 @@ onMounted(() => action(load))
       </form>
     </div>
 
-    <div class="form-panel" v-if="supplementing"><h2>补充材料 · 申请 #{{ supplementing.id }}</h2>
+    <div class="form-panel" v-if="supplementing" v-reveal="supplementing.id"><h2>补充材料 · 申请 #{{ supplementing.id }}</h2>
       <form @submit.prevent="saveSupplement">
         <label>申请说明<textarea v-model="supplementText" required minlength="10" maxlength="1000" rows="4"></textarea></label>
         <button class="primary-button" :disabled="busy">保存补充</button>

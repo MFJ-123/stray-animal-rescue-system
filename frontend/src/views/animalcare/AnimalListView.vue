@@ -90,10 +90,9 @@ onMounted(async () => {
     <button v-if="canManage" class="primary-button" type="button" @click="openForm">建立动物档案 <span>＋</span></button>
   </section>
 
-  <p v-if="error" class="error-message">{{ error }}</p>
-  <p v-if="success" class="success-message">{{ success }}</p>
+  <ActionFeedback :error="error" :notice="success" />
 
-  <section v-if="showForm" class="form-panel">
+  <section v-if="showForm" v-reveal="showForm" class="form-panel">
     <h2>新建动物档案</h2>
     <div class="form-grid">
       <label>动物类型

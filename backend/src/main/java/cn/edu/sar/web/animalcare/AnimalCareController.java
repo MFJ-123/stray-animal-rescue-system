@@ -2,7 +2,6 @@ package cn.edu.sar.web.animalcare;
 
 import cn.edu.sar.common.api.ApiResponse;
 import cn.edu.sar.common.web.AccessInterceptor;
-import cn.edu.sar.common.web.PublicRead;
 import cn.edu.sar.domain.animalcare.AnimalCareService;
 import cn.edu.sar.web.animalcare.AnimalCareCommands.*;
 import jakarta.servlet.http.HttpServletRequest;
@@ -20,10 +19,10 @@ public class AnimalCareController {
     private long actor(HttpServletRequest request) { return AccessInterceptor.current(request).id(); }
     private Object ok(Object data, HttpServletRequest request) { return ApiResponse.success(data, request); }
 
-    @PublicRead @GetMapping("/animals/types")
+    @GetMapping("/animals/types")
     public Object types(HttpServletRequest request) { return ok(care.types(), request); }
 
-    @PublicRead @GetMapping("/public/animals")
+    @GetMapping("/public/animals")
     public Object publicList(@RequestParam(required = false) @Positive Long typeId,
                              @RequestParam(defaultValue = "") @Size(max = 50) String keyword,
                              @RequestParam(defaultValue = "") @Size(max = 32) String region,
@@ -35,7 +34,7 @@ public class AnimalCareController {
         return ok(care.publicList(typeId, keyword, region, state, sort, page, pageSize), request);
     }
 
-    @PublicRead @GetMapping("/public/animals/{id}")
+    @GetMapping("/public/animals/{id}")
     public Object publicDetail(@PathVariable @Positive long id, HttpServletRequest request) {
         return ok(care.publicDetail(id), request);
     }

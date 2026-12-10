@@ -62,7 +62,7 @@ onMounted(() => action(async () => { await refreshMe(); await load() }))
 </script>
 <template>
   <section class="page-heading"><div><p class="eyebrow">退养与回访</p><h1>退养与接回</h1><p class="lead">领养人提交退养申请；接回时同一事务内结束领养、转移照护并取消未结回访。</p></div></section>
-  <p v-if="error" class="error-message" role="alert">{{ error }}</p><p v-if="notice" class="success-message" role="status">{{ notice }}</p>
+  <ActionFeedback :error="error" :notice="notice" />
   <section class="form-panel"><h2>提交退养申请</h2>
     <p class="field-help">待接回期间由原领养人继续负责；同一只动物同时只能有一份待处理申请。</p>
     <form @submit.prevent="submit">
@@ -83,7 +83,7 @@ onMounted(() => action(async () => { await refreshMe(); await load() }))
     </article>
     <div class="pagination"><button :disabled="busy || page <= 1" @click="turn(-1)">上一页</button><span>第 {{ page }} 页</span><button :disabled="busy || page * 20 >= total" @click="turn(1)">下一页</button></div>
   </section>
-  <section v-if="hasRole('ADOPTION_ADMIN') && receive.id" class="form-panel" aria-label="办理接回">
+  <section v-if="hasRole('ADOPTION_ADMIN') && receive.id" v-reveal="receive.id" class="form-panel" aria-label="办理接回">
     <h2>办理接回 · 退养 #{{ receive.id }}</h2>
     <p class="field-help">接回会结束当前领养、把动物转为照护中、取消该领养下未结回访；已完成回访保留。失败时整体回滚。</p>
     <form @submit.prevent="doReceive">
@@ -92,7 +92,7 @@ onMounted(() => action(async () => { await refreshMe(); await load() }))
       <button class="primary-button" :disabled="busy">确认接回</button>
     </form>
   </section>
-  <section v-if="withdraw.id" class="form-panel" aria-label="撤销退养申请">
+  <section v-if="withdraw.id" v-reveal="withdraw.id" class="form-panel" aria-label="撤销退养申请">
     <h2>撤销退养申请 · 退养 #{{ withdraw.id }}</h2>
     <p class="field-help">只有当前领养人能在实际接回之前撤销；撤销后申请保留为“已撤回”，领养关系继续有效。</p>
     <form @submit.prevent="doWithdraw">

@@ -1,5 +1,15 @@
 import { test, expect } from '@playwright/test'
 
+// Give navigation a signed-in fixture. The status probe still reads the real backend and database.
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/public/clues?**', route => route.fulfill({ json: {
+    code: 'OK', message: '', requestId: 'foundation-clues', data: { items: [], page: 1, total: 0, pageSize: 20 },
+  } }))
+  await page.route('**/api/v1/accounts/me', route => route.fulfill({ json: {
+    code: 'OK', message: '', requestId: 'foundation-user', data: { id: '1', nickname: '测试用户', roles: ['USER'] },
+  } }))
+})
+
 test('page reaches the real backend and MySQL, navigation and reload work', async ({ page }) => {
   const responsePromise = page.waitForResponse(r => r.url().includes('/api/v1/system/status'))
   await page.goto('/')

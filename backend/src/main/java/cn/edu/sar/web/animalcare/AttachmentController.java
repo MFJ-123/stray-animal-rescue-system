@@ -3,7 +3,6 @@ package cn.edu.sar.web.animalcare;
 import cn.edu.sar.common.api.ApiResponse;
 import cn.edu.sar.common.security.ObjectAuthorization;
 import cn.edu.sar.common.web.AccessInterceptor;
-import cn.edu.sar.common.web.PublicRead;
 import cn.edu.sar.domain.animalcare.AnimalModels.Attachment;
 import cn.edu.sar.domain.animalcare.AttachmentService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -43,7 +42,7 @@ public class AttachmentController {
         return download(files.read(id, false));
     }
 
-    @PublicRead @GetMapping("/public/attachments/{id}")
+    @GetMapping("/public/attachments/{id}")
     public ResponseEntity<byte[]> readPublic(@PathVariable long id) {
         objects.projectPublic("ATTACHMENT", Long.toString(id), Map.of("id", Long.toString(id)));
         return download(files.read(id, true));

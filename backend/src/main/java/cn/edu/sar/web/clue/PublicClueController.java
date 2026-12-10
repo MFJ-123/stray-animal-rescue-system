@@ -1,7 +1,6 @@
 package cn.edu.sar.web.clue;
 
 import cn.edu.sar.common.api.ApiResponse;
-import cn.edu.sar.common.web.PublicRead;
 import cn.edu.sar.domain.clue.ClueService;
 import cn.edu.sar.domain.clue.ClueService.PublicPage;
 import cn.edu.sar.persistence.clue.ClueRepository.PublicFilter;
@@ -24,7 +23,6 @@ public class PublicClueController {
 
     public PublicClueController(ClueService clues) { this.clues = clues; }
 
-    @PublicRead
     @GetMapping
     public ApiResponse<PublicPage> list(@RequestParam(required=false) @Size(max=32) String region,
                                        @RequestParam(required=false) String typeId, @RequestParam(required=false) State state,
@@ -38,7 +36,6 @@ public class PublicClueController {
         return ApiResponse.success(clues.publicList(filter), request);
     }
 
-    @PublicRead
     @GetMapping("/{clueId}")
     public ApiResponse<Map<String, Object>> detail(@PathVariable String clueId, HttpServletRequest request) {
         return ApiResponse.success(clues.publicDetail(parseId(clueId)), request);

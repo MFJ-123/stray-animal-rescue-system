@@ -39,7 +39,7 @@ onMounted(() => action(load))
 </script>
 <template>
   <section class="page-heading"><div><p class="eyebrow">账户与访问</p><h1>个人账户</h1><p v-if="currentUser" class="lead">{{ currentUser.account }} · 编号 #{{ currentUser.id }} · 资料版本 v{{ currentUser.version }} · {{ currentUser.roles.map(roleLabel).join('、') }}</p></div></section>
-  <p v-if="error" class="error-message" role="alert">{{ error }}</p><p v-if="notice" class="success-message" role="status">{{ notice }}</p>
+  <ActionFeedback :error="error" :notice="notice" />
   <div v-if="currentUser" class="account-grid">
     <section class="form-panel"><h2>个人资料</h2><form @submit.prevent="saveProfile"><label>昵称<input v-model="profile.nickname" required minlength="2" maxlength="20" autocomplete="nickname" /></label><label>联系方式<input v-model="profile.contact" maxlength="100" autocomplete="tel" placeholder="仅用于本人资料管理" /></label><button class="primary-button" :disabled="busy">保存资料</button></form></section>
     <section class="form-panel"><h2>修改密码</h2><p class="field-help">修改成功后，所有设备上的旧会话都会失效，请重新登录。</p><form @submit.prevent="changePassword"><label>原密码<input v-model="password.oldPassword" type="password" required maxlength="128" autocomplete="current-password" /></label><label>新密码<input v-model="password.newPassword" type="password" required minlength="8" maxlength="32" autocomplete="new-password" /></label><button class="primary-button" :disabled="busy">修改密码并退出</button></form></section>

@@ -53,7 +53,7 @@ onMounted(() => action(async () => { await refreshMe(); mine.value = await loadM
 </script>
 <template>
   <section class="page-heading"><div><p class="eyebrow">退养与回访</p><h1>信用跟进与复核</h1><p class="lead">同一事实只登记一次；累计再次限制只提示人工复核，复核记录保留原决定。</p></div></section>
-  <p v-if="error" class="error-message" role="alert">{{ error }}</p><p v-if="notice" class="success-message" role="status">{{ notice }}</p>
+  <ActionFeedback :error="error" :notice="notice" />
   <section class="form-panel"><h2>我的信用</h2>
     <p class="field-help">当前账号：{{ currentUser?.nickname }}（编号 #{{ currentUser?.id }}，资料版本 v{{ currentUser?.version }}）。限制只在领养资格上生效，退养与回访入口始终保留。</p>
     <p v-if="!mine.length" class="field-help">暂无信用决定。</p>
@@ -91,7 +91,7 @@ onMounted(() => action(async () => { await refreshMe(); mine.value = await loadM
       <button class="primary-button" :disabled="busy">提交决定</button>
     </form>
   </section>
-  <section v-if="review.id" class="form-panel" aria-label="办理复核">
+  <section v-if="review.id" v-reveal="review.id" class="form-panel" aria-label="办理复核">
     <h2>办理复核 · 决定 #{{ review.id }}</h2>
     <form @submit.prevent="submitReview">
       <label>复核结论<select v-model="review.state"><option value="CLEARED">解除限制</option><option value="LIMITED">维持限制</option></select></label>

@@ -48,7 +48,7 @@ onMounted(() => action(async () => { await refreshMe(); await load() }))
 </script>
 <template>
   <section class="page-heading"><div><p class="eyebrow">退养与回访</p><h1>回访计划</h1><p class="lead">交接后第 7、30、90 日各一次回访；当前领养人提交反馈，领养管理员或被指定的志愿者核验。</p></div></section>
-  <p v-if="error" class="error-message" role="alert">{{ error }}</p><p v-if="notice" class="success-message" role="status">{{ notice }}</p>
+  <ActionFeedback :error="error" :notice="notice" />
   <section class="form-panel"><h2>相关入口</h2><p class="field-help"><RouterLink to="/followup/returns" class="text-link">退养与接回、领养历史 →</RouterLink></p><p class="field-help"><RouterLink to="/followup/credit" class="text-link">{{ hasRole('ADOPTION_ADMIN') ? '信用跟进与复核 →' : '我的信用记录 →' }}</RouterLink></p></section>
   <section v-if="summary" class="form-panel"><h2>待办概况</h2><p class="field-help">待反馈 {{ summary.pendingVisits }} 次 · 待接回退养 {{ summary.openReturns }} 件。逾期只提醒，不改变回访状态。</p></section>
   <section class="form-panel"><h2>筛选</h2>
@@ -67,7 +67,7 @@ onMounted(() => action(async () => { await refreshMe(); await load() }))
     </article>
     <div class="pagination"><button :disabled="busy || page <= 1" @click="turn(-1)">上一页</button><span>第 {{ page }} 页</span><button :disabled="busy || page * 20 >= total" @click="turn(1)">下一页</button></div>
   </section>
-  <section v-if="detail" class="form-panel" aria-label="回访详情">
+  <section v-if="detail" v-reveal="detail.visit.id" class="form-panel" aria-label="回访详情">
     <h2>回访 #{{ detail.visit.id }} · {{ visitState(detail.visit.state) }}</h2>
     <p class="field-help">领养 #{{ detail.visit.adoptionId }}<template v-if="detail.subject"> · 动物 {{ detail.subject.animalName || '—' }}（档案 #{{ detail.subject.animalId }}） · 领养人 {{ detail.subject.adopterNickname || '—' }}（{{ detail.subject.adopterAccount }} · #{{ detail.subject.adopterId }}）</template> · 应访日 {{ dueText(detail.visit.dueAt) }} · 回访人 #{{ detail.visit.reviewerId ?? '待指派' }} · 计划版本 {{ detail.visit.version }}</p>
     <p v-if="detail.visit.cancelReason" class="preserve-text">取消原因：{{ detail.visit.cancelReason }}</p>

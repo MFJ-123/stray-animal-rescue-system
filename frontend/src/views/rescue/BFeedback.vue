@@ -19,8 +19,7 @@ function draftText(value: unknown) {
 
 <template>
   <div v-if="action.issue.value || action.notice.value" class="b-feedback">
-    <p v-if="action.issue.value" class="error-message" role="alert">{{ action.issue.value }}</p>
-    <p v-if="action.notice.value" class="success-message" role="status">{{ action.notice.value }}</p>
+    <ActionFeedback :error="action.issue.value" :notice="action.notice.value" />
     <details v-if="action.retainedDraft.value && Object.keys(action.retainedDraft.value).length" class="b-download">
       <summary>查看保留的提交内容</summary>
       <dl class="b-facts">
