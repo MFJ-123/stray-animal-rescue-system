@@ -74,7 +74,16 @@ watch(tab, () => action(refreshCurrent))
 const submit = () => action(async () => {
   const animalId = parseAnimalCode(form.animalId)
   if (!animalId) throw new Error('请填写动物档案编号，例如 A000001 或 1')
-  await submitApplication(animalId, form.material.trim())
+  const enteredCode = form.animalId.trim()
+  try {
+    await submitApplication(animalId, form.material.trim())
+  } catch (failure) {
+    if (failure instanceof ApiError && failure.code === 'ANIMAL_NOT_FOUND') {
+      throw new ApiError('找不到档案编号 ' + enteredCode + '。请核对编号，或从待领养动物中选择。',
+        failure.status, failure.code, failure.requestId, failure.data)
+    }
+    throw failure
+  }
   form.material = ''; form.animalId = ''
   notice.value = '申请已提交，等待领养管理员审核。'
   await loadMine()
@@ -132,9 +141,9 @@ onMounted(() => action(load))
 
   <section v-if="tab === 'mine'">
     <div class="form-panel"><h2>提交领养申请</h2>
-      <p class="field-help">填写动物编号（动物档案由动物与照护模块维护）。说明饲养条件、家庭成员意见与可承诺的照护安排。</p>
+      <p class="field-help"><RouterLink class="text-link" to="/animals">从待领养动物中选择</RouterLink>，打开详情后可自动带入档案编号。也可以直接填写档案编号。</p>
       <form @submit.prevent="submit">
-        <label>动物编号<input v-model="form.animalId" required maxlength="24" placeholder="例如 A000001 或 1" /></label>
+        <label>动物档案编号<input v-model="form.animalId" required maxlength="24" placeholder="例如 A000001 或 1" /></label>
         <label>申请说明<textarea v-model="form.material" required minlength="10" maxlength="1000" rows="4" placeholder="10 至 1000 字"></textarea></label>
         <button class="primary-button" :disabled="busy">提交申请</button>
       </form>

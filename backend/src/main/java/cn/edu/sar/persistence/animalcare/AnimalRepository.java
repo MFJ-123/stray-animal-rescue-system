@@ -39,6 +39,17 @@ public class AnimalRepository implements VisibilityFacts {
         return jdbc.query("SELECT id,code,name FROM animal_type WHERE active=TRUE ORDER BY id",
             (r, n) -> new AnimalType(r.getString("id"), r.getString("code"), r.getString("name")));
     }
+    public List<KeeperOption> eligibleKeepers() {
+        return jdbc.query("""
+            SELECT a.id, a.nickname, a.volunteer_state='ACTIVE' AS volunteer
+            FROM account a
+            WHERE a.active=TRUE AND (a.volunteer_state='ACTIVE' OR EXISTS (
+                SELECT 1 FROM role_grant g WHERE g.user_id=a.id AND g.role='RESCUE_ADMIN'
+            ))
+            ORDER BY a.id DESC
+            """, (r, n) -> new KeeperOption(r.getString("id"), r.getString("nickname"), r.getBoolean("volunteer")));
+    }
+
     public AnimalType type(long id) {
         return jdbc.query("SELECT id,code,name FROM animal_type WHERE id=? AND active=TRUE",
             (r, n) -> new AnimalType(r.getString("id"), r.getString("code"), r.getString("name")), id)

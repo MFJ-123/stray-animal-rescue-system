@@ -56,7 +56,7 @@ onMounted(async () => {
       </div>
       <div class="body">
         <div class="card-head"><h2>{{ animal.name }}</h2><span class="state-badge">{{ animalStateLabel(animal.state) }}</span></div>
-        <p class="meta">{{ animal.typeName }} · {{ sexLabel(animal.sex) }}<template v-if="animal.ageEstimate"> · {{ animal.ageEstimate }}</template></p>
+        <p class="meta">{{ animal.code }} · {{ animal.typeName }} · {{ sexLabel(animal.sex) }}<template v-if="animal.ageEstimate"> · {{ animal.ageEstimate }}</template></p>
         <p class="traits">{{ animal.publicTraits || '等待补充性格描述' }}</p>
       </div>
     </RouterLink>

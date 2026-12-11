@@ -22,6 +22,9 @@ public class AnimalCareController {
     @GetMapping("/animals/types")
     public Object types(HttpServletRequest request) { return ok(care.types(), request); }
 
+    @GetMapping("/animals/eligible-keepers")
+    public Object eligibleKeepers(HttpServletRequest request) { return ok(care.eligibleKeepers(actor(request)), request); }
+
     @GetMapping("/public/animals")
     public Object publicList(@RequestParam(required = false) @Positive Long typeId,
                              @RequestParam(defaultValue = "") @Size(max = 50) String keyword,
