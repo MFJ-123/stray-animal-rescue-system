@@ -104,6 +104,12 @@ public class CreditService {
             "decisionId", Long.toString(id), "eventId", Long.toString(parent.eventId()), "userId", Long.toString(parent.userId()), "decision", target));
         return decorated(repo.decision(id, false));
     }
+    /** 登记页的候选事实：只列这个用户真实产生的退养单与回访。 */
+    public List<CreditFact> factsOf(long actor, long userId) {
+        access.requireRole(actor, "ADOPTION_ADMIN");
+        return repo.creditFacts(userId);
+    }
+
     /**
      * 账户是否处在未解除的信用限制中（SAR-SYS-0035 维护的限制口径）。
      * 供领养模块在提交申请、审核通过、交接确认三处查询；只读，可在调用方事务内安全使用。

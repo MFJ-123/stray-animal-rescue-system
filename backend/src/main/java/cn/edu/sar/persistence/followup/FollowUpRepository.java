@@ -237,6 +237,29 @@ public class FollowUpRepository {
         return jdbc.queryForObject("SELECT id FROM credit_event WHERE source_type=? AND source_id=?", Long.class, sourceType, sourceId);
     }
 
+    private final RowMapper<CreditFact> factMapper = (r, n) -> new CreditFact(r.getLong("source_id"),
+        r.getString("source_type"), r.getLong("animal_id"), r.getLong("adoption_id"), r.getString("label"));
+
+    /** 某个用户的真实事实清单：退养单与逾期/待反馈回访，供登记时下拉选择。 */
+    public List<CreditFact> creditFacts(long userId) {
+        List<CreditFact> facts = new ArrayList<>();
+        facts.addAll(jdbc.query("""
+            SELECT rc.id AS source_id, 'RETURN_CASE' AS source_type, a.animal_id AS animal_id, rc.adoption_id AS adoption_id,
+                   CONCAT('退养单 #', rc.id, ' · ', an.name, ' · ', CASE rc.state WHEN 'PENDING' THEN '待接回' WHEN 'RECEIVED' THEN '已接回' ELSE rc.state END) AS label
+            FROM return_case rc JOIN adoption a ON a.id=rc.adoption_id JOIN animal an ON an.id=a.animal_id
+            WHERE a.applicant_id=? ORDER BY rc.id DESC LIMIT 20
+            """, factMapper, userId));
+        facts.addAll(jdbc.query("""
+            SELECT v.id AS source_id, 'VISIT' AS source_type, a.animal_id AS animal_id, v.adoption_id AS adoption_id,
+                   CONCAT('回访 #', v.id, ' · ', an.name, ' · 第', v.sequence_no, '次 · ',
+                          CASE WHEN v.overdue=TRUE THEN '已逾期' ELSE '待反馈' END) AS label
+            FROM visit v JOIN adoption a ON a.id=v.adoption_id JOIN animal an ON an.id=a.animal_id
+            WHERE a.applicant_id=? AND (v.overdue=TRUE OR v.state IN ('PLANNED','SUBMITTED'))
+            ORDER BY v.id DESC LIMIT 20
+            """, factMapper, userId));
+        return facts;
+    }
+
     private final RowMapper<CreditDecision> decisionMapper = (r, n) -> new CreditDecision(r.getLong("id"), r.getLong("event_id"),
         r.getLong("user_id"), r.getLong("actor_id"), (Long) r.getObject("parent_id", Long.class), r.getString("state"),
         r.getString("reason"), instant(r, "created_at"), false);

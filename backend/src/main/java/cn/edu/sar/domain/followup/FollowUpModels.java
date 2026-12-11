@@ -33,6 +33,8 @@ public final class FollowUpModels {
                                 String unresolvedVisits) {}
     public record CreditEvent(long id, long userId, long animalId, long adoptionId, String sourceType, long sourceId,
                               String basis, Instant createdAt) {}
+    /** 可登记信用的真实事实：管理员的退养单、逾期或待反馈的回访，前端只让选，不再手填编号。 */
+    public record CreditFact(long sourceId, String sourceType, long animalId, long adoptionId, String label) {}
     public record CreditDecision(long id, long eventId, long userId, long actorId, Long parentId, String state,
                                  String reason, Instant createdAt, boolean reviewRequired) {}
     public record HistoryEntry(long adoptionId, long animalId, String animalName, String adopterNickname,

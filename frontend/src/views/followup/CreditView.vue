@@ -1,14 +1,16 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { currentUser, errorText, hasRole, refreshMe } from '../../api/access'
-import { creditCommand, creditReviewCommand, creditState, dueText, loadCredit, lookupAccount, type AccountRef, type CreditDecision } from '../../api/followup'
+import { creditCommand, creditReviewCommand, creditState, dueText, loadCredit, loadCreditFacts, lookupAccount, type AccountRef, type CreditDecision, type CreditFact } from '../../api/followup'
 
 const busy = ref(false), error = ref(''), notice = ref('')
 const mine = ref<CreditDecision[]>([])
 const target = ref<AccountRef | null>(null)
 const others = ref<CreditDecision[]>([])
 const account = ref('')
-const decide = ref({ animalId: '', adoptionId: '', sourceType: 'RETURN_CASE', sourceId: '', basis: '', decision: 'LIMITED' as 'LIMITED' | 'CLEARED' })
+const facts = ref<CreditFact[]>([])
+const factKey = ref('')
+const decide = ref({ basis: '', decision: 'LIMITED' as 'LIMITED' | 'CLEARED' })
 const review = ref({ id: '', state: 'CLEARED' as 'LIMITED' | 'CLEARED', reason: '' })
 const appeal = ref({ id: '', reason: '' })
 let pending: ReturnType<typeof creditCommand> | ReturnType<typeof creditReviewCommand> | null = null
@@ -29,16 +31,18 @@ async function lookup() {
   await action(async () => {
     const found = await lookupAccount(account.value.trim())
     target.value = found; others.value = await loadCredit(found.id)
+    facts.value = await loadCreditFacts(found.id); factKey.value = ''
   })
 }
 const submit = () => action(async () => {
   if (!target.value) throw new Error('请先按账号查询被登记的用户')
-  pending ??= creditCommand(Number(target.value.id), num(decide.value.animalId, '动物编号'),
-    num(decide.value.adoptionId, '领养编号', true), decide.value.sourceType.trim().toUpperCase(),
-    num(decide.value.sourceId, '来源事实编号'), decide.value.basis.trim(), decide.value.decision,
-    target.value.version)
+  const fact = facts.value.find(item => `${item.sourceType}:${item.sourceId}` === factKey.value)
+  if (!fact) throw new Error('请选择要登记信用的关联事实')
+  pending ??= creditCommand(Number(target.value.id), fact.animalId, fact.adoptionId, fact.sourceType,
+    fact.sourceId, decide.value.basis.trim(), decide.value.decision, target.value.version)
   const result = await pending.submit()
   notice.value = result.data.reviewRequired ? '同一事实已限制过一次，本次只提示人工复核。' : '信用决定已登记。'
+  factKey.value = ''
   pending = null; await lookup(); mine.value = await loadMine()
 })
 const submitReview = () => action(async () => {
@@ -91,10 +95,12 @@ onMounted(() => action(async () => { await refreshMe(); mine.value = await loadM
     <p v-if="!target" class="field-help">先在上方按账号查询被登记的用户，编号和资料版本会自动带出。</p>
     <form v-else @submit.prevent="submit">
       <label>用户<input :value="`${target.nickname}（#${target.id}，v${target.version}）`" disabled /></label>
-      <label>动物编号<input v-model="decide.animalId" inputmode="numeric" pattern="[1-9][0-9]*" required /></label>
-      <label>领养编号<input v-model="decide.adoptionId" inputmode="numeric" pattern="[0-9]*" placeholder="没有关联领养时留空。" /></label>
-      <label>来源事实类型<input v-model="decide.sourceType" maxlength="32" required placeholder="如 RETURN_CASE、VISIT" /></label>
-      <label>来源事实编号<input v-model="decide.sourceId" inputmode="numeric" pattern="[1-9][0-9]*" required /></label>
+      <label>关联事实
+        <select v-model="factKey" required>
+          <option value="">{{ facts.length ? '选择该用户的退养单或逾期回访' : '该用户暂无可关联的退养单或回访' }}</option>
+          <option v-for="item in facts" :key="`${item.sourceType}:${item.sourceId}`" :value="`${item.sourceType}:${item.sourceId}`">{{ item.label }}</option>
+        </select>
+      </label>
       <label>判断依据<textarea v-model="decide.basis" required maxlength="500" rows="3" /></label>
       <label>结论<select v-model="decide.decision"><option value="LIMITED">限制领养资格</option><option value="CLEARED">解除限制</option></select></label>
       <button class="primary-button" :disabled="busy">提交决定</button>

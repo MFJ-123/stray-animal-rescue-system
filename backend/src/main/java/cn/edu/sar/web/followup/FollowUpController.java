@@ -108,6 +108,11 @@ public class FollowUpController {
                           @RequestParam(defaultValue = "20") @Min(1) @Max(50) int pageSize, HttpServletRequest request) {
         return ok(returnService.history(actor(request), animalId, adoptionId, from, to, page, pageSize), request);
     }
+    @GetMapping("/credit-decisions/candidates")
+    public Object creditFacts(@RequestParam @Positive long userId, HttpServletRequest request) {
+        long actor = actor(request);
+        return ok(creditService.factsOf(actor, userId), request);
+    }
     @PostMapping("/credit-decisions")
     public Object decide(@RequestBody @Valid CreditRequest input, HttpServletRequest request) {
         long actor = actor(request);

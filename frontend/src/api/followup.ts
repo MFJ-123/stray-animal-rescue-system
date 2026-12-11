@@ -13,6 +13,7 @@ export interface ReturnCase { id: string; adoptionId: string; reason: string; st
 export interface ReturnReceipt { returnId: string; adoptionId: string; receiverId: string; receivedAt: string; unresolvedVisits: string }
 export interface HistoryEntry { adoptionId: string; animalId: string; animalName: string; adopterNickname: string | null; effectiveAt: string; endedAt: string | null; endReason: string | null }
 export interface AccountRef { id: string; account: string; nickname: string; volunteerState: string; version: number }
+export interface CreditFact { sourceId: number; sourceType: string; animalId: number; adoptionId: number; label: string }
 export interface CreditDecision { id: string; eventId: string; userId: string; actorId: string; parentId: string | null; state: string; reason: string; createdAt: string; reviewRequired: boolean }
 export interface FollowUpSummary { pendingVisits: number; unreadMessages: number; openReturns: number }
 
@@ -43,6 +44,7 @@ export const loadHistory = async (animalId: string, page: number) => {
 }
 export const lookupAccount = async (account: string) => (await request<AccountRef>(`/accounts/lookup?account=${encodeURIComponent(account)}`)).data
 export const loadCredit = async (userId: string) => (await request<CreditDecision[]>(`/users/${userId}/credit-decisions`)).data
+export const loadCreditFacts = async (userId: string) => (await request<CreditFact[]>(`/credit-decisions/candidates?userId=${userId}`)).data
 export const loadFollowUpSummary = async () => (await request<FollowUpSummary>('/followup/summary')).data
 
 /** 提交反馈：同一次提交复用 requestKey，网络失败可原样重试。 */
