@@ -46,6 +46,13 @@ export const loadCredit = async (userId: string) => (await request<CreditDecisio
 export const loadFollowUpSummary = async () => (await request<FollowUpSummary>('/followup/summary')).data
 
 /** 提交反馈：同一次提交复用 requestKey，网络失败可原样重试。 */
+/** 回访照片走统一的附件上传接口，返回附件编号供反馈命令引用。 */
+export async function uploadAttachment(file: File): Promise<{ id: string }> {
+  const form = new FormData()
+  form.append('file', file)
+  return (await request<{ id: string }>('/attachments', { method: 'POST', body: form })).data
+}
+
 export const feedbackCommand = (id: string, detail: string, attachmentIds: number[], version: number) =>
   versionedCommand<VisitDetail>(`/visits/${id}/feedback`, { detail, attachmentIds }, version)
 export const reviewCommand = (id: string, decision: 'COMPLETED' | 'NEEDS_SUPPLEMENT', opinion: string, version: number) =>
