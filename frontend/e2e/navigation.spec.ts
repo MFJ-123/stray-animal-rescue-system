@@ -1,5 +1,49 @@
 import { expect, test } from '@playwright/test'
 
+test('adoption can recover from an unknown number by choosing a published animal', async ({ page }) => {
+  const animal = { id: '2', code: 'A000002', name: '小兰', typeName: '猫', state: 'AVAILABLE', publicPhotoIds: [] }
+  await page.route('**/api/v1/**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    let status = 200
+    let code = 'OK'
+    let data: unknown = { items: [], total: 0 }
+    if (path.endsWith('/accounts/me')) data = { id: '7', nickname: '演示用户', roles: ['USER'] }
+    else if (path.endsWith('/public/animals')) data = { items: [animal], total: 1 }
+    else if (path.endsWith('/public/animals/2')) data = animal
+    else if (path.endsWith('/animals/types')) data = []
+    else if (path.endsWith('/csrf')) data = { token: 'fixture' }
+    else if (path.endsWith('/adoptions/applications') && request.method() === 'POST') {
+      const { animalId } = request.postDataJSON()
+      if (animalId === '5000002') {
+        status = 404
+        code = 'ANIMAL_NOT_FOUND'
+        data = null
+      } else {
+        expect(animalId).toBe('2')
+        data = { id: '8', animalId }
+      }
+    }
+    await route.fulfill({ status, json: { code, message: '动物档案不存在', requestId: 'adoption-test', data } })
+  })
+
+  await page.goto('/#/adoption')
+  const material = '已与家人商量，可以为小兰提供稳定的日常照护。'
+  await page.getByLabel('动物档案编号').fill('A5000002')
+  await page.getByLabel('申请说明').fill(material)
+  await page.getByRole('button', { name: '提交申请' }).click()
+  await expect(page.getByRole('alert')).toContainText('找不到档案编号 A5000002')
+  await expect(page.getByLabel('申请说明')).toHaveValue(material)
+
+  await page.getByRole('link', { name: '从待领养动物中选择' }).click()
+  await page.getByRole('link', { name: /小兰.*A000002/ }).click()
+  await page.getByRole('link', { name: /前往领养申请/ }).click()
+  await expect(page.getByLabel('动物档案编号')).toHaveValue('A000002')
+  await page.getByLabel('申请说明').fill(material)
+  await page.getByRole('button', { name: '提交申请' }).click()
+  await expect(page.getByRole('status')).toContainText('申请已提交')
+})
+
 test('signed-out browsing requires login and returns to the original animal for reporting', async ({ page }) => {
   let signedIn = false
   let reported = false
