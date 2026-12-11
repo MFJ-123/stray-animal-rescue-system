@@ -11,6 +11,7 @@ import cn.edu.sar.persistence.animalcare.AnimalRepository;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -23,8 +24,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -88,6 +91,33 @@ class AnimalCareIT {
             Files.deleteIfExists(oldFile);
             Files.deleteIfExists(currentFile);
         }
+    }
+
+    @Test
+    void keeperOptionsReflectCurrentRolesAndVolunteerQualification() throws Exception {
+        String account = "ka" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        long manager = Long.parseLong(access.register(account, "KeeperTest123", "照护测试管理员").id());
+        jdbc.update("INSERT INTO role_grant(user_id,role) VALUES (?,'SYSTEM_ADMIN'),(?,'RESCUE_ADMIN')", manager, manager);
+        Cookie session = new Cookie(SessionService.COOKIE, sessions.login(account, "KeeperTest123", account).token());
+
+        long revoked = insertAccount();
+        long volunteer = insertAccount();
+        jdbc.update("UPDATE account SET volunteer_state='NONE' WHERE id=?", revoked);
+        jdbc.update("INSERT INTO role_grant(user_id,role) VALUES (?,'RESCUE_ADMIN'),(?,'RESCUE_ADMIN')", revoked, volunteer);
+
+        String url = "/api/v1/animals/eligible-keepers";
+        mvc.perform(get(url)).andExpect(status().isUnauthorized());
+        mvc.perform(get(url).cookie(session)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data[?(@.id == '" + revoked + "')].volunteer").value(hasItem(false)))
+            .andExpect(jsonPath("$.data[?(@.id == '" + volunteer + "')].volunteer").value(hasItem(true)));
+
+        access.roles(manager, revoked, List.of("ADOPTION_ADMIN"), access.me(revoked).version(),
+            "撤销救助管理员角色并保留领养管理角色", "keeper-options");
+        access.roles(manager, volunteer, List.of(), access.me(volunteer).version(),
+            "撤销管理角色，保留有效志愿者资格", "keeper-options");
+        mvc.perform(get(url).cookie(session)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.data[?(@.id == '" + revoked + "')]").isEmpty())
+            .andExpect(jsonPath("$.data[?(@.id == '" + volunteer + "')].volunteer").value(hasItem(true)));
     }
 
     @Test

@@ -2,9 +2,11 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import AttachmentUploader from '../../components/AttachmentUploader.vue'
-import { animalStateLabel, animalTypes, createAnimal, listAnimals, newRequestKey, sexLabel, type AnimalSummary, type AnimalType } from '../../api/animalcare'
-import { errorText, hasRole, type Page, type User } from '../../api/access'
-import { request } from '../../api/client'
+import {
+  animalStateLabel, animalTypes, createAnimal, keeperLabel, listAnimals, listEligibleKeepers, newRequestKey, sexLabel,
+  type AnimalSummary, type AnimalType, type KeeperOption,
+} from '../../api/animalcare'
+import { errorText, hasRole, type Page } from '../../api/access'
 
 const types = ref<AnimalType[]>([])
 const data = ref<Page<AnimalSummary>>({ items: [], total: 0, page: 1, pageSize: 12 })
@@ -16,7 +18,8 @@ const error = ref('')
 const success = ref('')
 
 const showForm = ref(false)
-const keepers = ref<User[]>([])
+const keepers = ref<KeeperOption[]>([])
+const loadingKeepers = ref(false)
 const saving = ref(false)
 const formKey = ref('')
 const form = reactive({ typeId: '', name: '', sex: 'UNKNOWN', birthDate: '', ageEstimate: '', traits: '', source: '', region: '', keeperId: '' })
@@ -44,8 +47,20 @@ async function openForm() {
   if (!types.value.length) {
     try { types.value = (await animalTypes()).data } catch (failure) { error.value = errorText(failure) }
   }
-  if (!keepers.value.length && canManage.value) {
-    try { keepers.value = (await request<Page<User>>('/volunteers?page=1&pageSize=50')).data.items } catch { keepers.value = [] }
+  await loadKeepers()
+}
+
+async function loadKeepers() {
+  if (loadingKeepers.value || !canManage.value) return
+  loadingKeepers.value = true
+  try {
+    keepers.value = (await listEligibleKeepers()).data
+  } catch (failure) {
+    keepers.value = []
+    error.value = errorText(failure)
+  } finally {
+    if (!keepers.value.some(keeper => keeper.id === form.keeperId)) form.keeperId = ''
+    loadingKeepers.value = false
   }
 }
 
@@ -103,7 +118,10 @@ onMounted(async () => {
       <label>出生日期（可选）<input v-model="form.birthDate" type="date" /></label>
       <label>估计年龄<input v-model="form.ageEstimate" maxlength="80" placeholder="例如：约 2 岁" /></label>
       <label>当前照护人
-        <select v-model="form.keeperId"><option value="">请选择</option><option v-for="keeper in keepers" :key="keeper.id" :value="keeper.id">{{ keeper.nickname }}（{{ keeper.volunteerState === 'ACTIVE' ? '志愿者' : '管理员' }}）</option></select>
+        <select v-model="form.keeperId" @focus="loadKeepers">
+          <option value="">{{ loadingKeepers && !keepers.length ? '正在读取照护人…' : '请选择' }}</option>
+          <option v-for="keeper in keepers" :key="keeper.id" :value="keeper.id">{{ keeperLabel(keeper) }}</option>
+        </select>
       </label>
     </div>
     <label>来源<input v-model="form.source" maxlength="200" placeholder="发现地点、救助人或移交方式" /></label>
@@ -114,7 +132,7 @@ onMounted(async () => {
       <AttachmentUploader v-model="photoIds" :max="6" />
     </div>
     <div class="form-actions">
-      <button class="primary-button" type="button" :disabled="saving" @click="submit">{{ saving ? '提交中…' : '保存档案' }}</button>
+      <button class="primary-button" type="button" :disabled="saving || loadingKeepers" @click="submit">{{ saving ? '提交中…' : '保存档案' }}</button>
       <button class="secondary-button" type="button" @click="showForm = false">取消</button>
     </div>
   </section>

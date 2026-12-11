@@ -72,6 +72,11 @@ public class AnimalCareService implements AnimalCareFacts {
 
     public List<AnimalType> types() { return animals.types(); }
 
+    public List<KeeperOption> eligibleKeepers(long actor) {
+        access.requireRole(actor, "RESCUE_ADMIN");
+        return animals.eligibleKeepers();
+    }
+
     // ---------- 0019 动物档案建立 ----------
     public CreateResult create(long actor, Long typeId, String name, String sex, LocalDate birthDate,
                                String ageEstimate, String traits, String source, Long taskId, Long keeperId,

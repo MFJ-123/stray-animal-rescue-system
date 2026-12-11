@@ -4,12 +4,12 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AttachmentUploader from '../../components/AttachmentUploader.vue'
 import {
   addAnimalPhotos, addCareLog, animalStateLabel, archiveAnimal, cancelTransfer, careKindLabel, changePublication, conclusionLabel,
-  confirmTransfer, createTransfer, getAnimal, listBlockers, listCareLogs, listDeathReports, listTransfers,
+  confirmTransfer, createTransfer, getAnimal, keeperLabel, listBlockers, listCareLogs, listDeathReports, listEligibleKeepers, listTransfers,
   newRequestKey, photoUrl, publishAnimal, reportDeath, reviewDeath, sexLabel, transferStateLabel,
-  type AnimalDetail, type Blocker, type CareLogItem, type DeathReportItem, type TransferItem,
+  type AnimalDetail, type Blocker, type CareLogItem, type DeathReportItem, type KeeperOption, type TransferItem,
 } from '../../api/animalcare'
-import { currentUser, errorText, hasRole, type Page, type User } from '../../api/access'
-import { ApiError, request } from '../../api/client'
+import { currentUser, errorText, hasRole } from '../../api/access'
+import { ApiError } from '../../api/client'
 
 const route = useRoute()
 const router = useRouter()
@@ -19,7 +19,8 @@ const logs = ref<CareLogItem[]>([])
 const transfers = ref<TransferItem[]>([])
 const reports = ref<DeathReportItem[]>([])
 const blockers = ref<Blocker[] | null>(null)
-const volunteers = ref<User[]>([])
+const keepers = ref<KeeperOption[]>([])
+const loadingKeepers = ref(false)
 const loading = ref(true)
 const busy = ref('')
 const error = ref('')
@@ -83,9 +84,18 @@ async function load() {
   } catch (failure) { error.value = errorText(failure) } finally { loading.value = false }
 }
 
-async function loadVolunteers() {
-  if (volunteers.value.length || !canManage.value) return
-  try { volunteers.value = (await request<Page<User>>('/volunteers?page=1&pageSize=50')).data.items } catch { volunteers.value = [] }
+async function loadKeepers() {
+  if (loadingKeepers.value || !canManage.value) return
+  loadingKeepers.value = true
+  try {
+    keepers.value = (await listEligibleKeepers()).data
+  } catch (failure) {
+    keepers.value = []
+    error.value = errorText(failure)
+  } finally {
+    if (!keepers.value.some(keeper => keeper.id === transferForm.toId)) transferForm.toId = ''
+    loadingKeepers.value = false
+  }
 }
 
 async function run(label: string, action: () => Promise<string>) {
@@ -179,7 +189,7 @@ const saveArchive = () => run('archive', async () => {
   return '动物档案已归档，历史记录仍可查询'
 })
 
-onMounted(async () => { await load(); await loadVolunteers() })
+onMounted(async () => { await load(); await loadKeepers() })
 </script>
 
 <template>
@@ -285,10 +295,15 @@ onMounted(async () => { await load(); await loadVolunteers() })
           <form v-if="canManage && !isDead && !isArchived && ['CARE', 'PAUSED', 'AVAILABLE'].includes(animal.state) && !transfers.some(t => t.state === 'PENDING')" class="sub-form" @submit.prevent="saveTransfer">
             <h3>发起交接</h3>
             <div class="form-grid">
-              <label>接收照护人<select v-model="transferForm.toId"><option value="">请选择</option><option v-for="person in volunteers" :key="person.id" :value="person.id">{{ person.nickname }}</option></select></label>
+              <label>接收照护人
+                <select v-model="transferForm.toId" @focus="loadKeepers">
+                  <option value="">{{ loadingKeepers && !keepers.length ? '正在读取照护人…' : '请选择' }}</option>
+                  <option v-for="keeper in keepers" :key="keeper.id" :value="keeper.id">{{ keeperLabel(keeper) }}</option>
+                </select>
+              </label>
             </div>
             <p class="field-help">发起后需原照护人与接收人分别确认；只有一方确认不会改变照护责任。</p>
-            <button class="primary-button" type="submit" :disabled="busy === 'transfer'">{{ busy === 'transfer' ? '提交中…' : '发起交接' }}</button>
+            <button class="primary-button" type="submit" :disabled="busy === 'transfer' || loadingKeepers">{{ busy === 'transfer' ? '提交中…' : '发起交接' }}</button>
           </form>
         </section>
 

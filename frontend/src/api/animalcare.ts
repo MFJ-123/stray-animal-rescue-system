@@ -47,6 +47,9 @@ const query = (params: Record<string, string | number | boolean | undefined>) =>
   return text ? `?${text}` : ''
 }
 
+export interface KeeperOption { id: string; nickname: string; volunteer: boolean }
+export const keeperLabel = (keeper: KeeperOption) => keeper.nickname + (keeper.volunteer ? '（志愿者）' : '（救助管理员）')
+export const listEligibleKeepers = () => request<KeeperOption[]>('/animals/eligible-keepers', { cache: 'no-store' })
 export const animalTypes = () => request<AnimalType[]>('/animals/types')
 export const listAnimals = (params: { state?: string; typeId?: string; keyword?: string; includeArchived?: boolean; page?: number; pageSize?: number }) =>
   request<Page<AnimalSummary>>(`/animals${query(params)}`)

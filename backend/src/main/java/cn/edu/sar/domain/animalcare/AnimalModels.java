@@ -8,6 +8,7 @@ public final class AnimalModels {
     private AnimalModels() {}
 
     public record AnimalType(String id, String code, String name) {}
+    public record KeeperOption(String id, String nickname, boolean volunteer) {}
 
     public record Publication(long termsId, long revision, String terms, String traits, String careNotes,
                               List<String> publicPhotoIds, Instant publishedAt) {}
