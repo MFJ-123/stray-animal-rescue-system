@@ -12,6 +12,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.method.ParameterErrors;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -52,8 +53,25 @@ public class GlobalExceptionHandler {
         return reply(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", "请检查填写内容", Map.of("fields", fields), request);
     }
 
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<?> methodValidation(HandlerMethodValidationException exception, HttpServletRequest request) {
+        Map<String, String> fields = new LinkedHashMap<>();
+        exception.getAllValidationResults().forEach(result -> {
+            if (result instanceof ParameterErrors errors) {
+                errors.getFieldErrors().forEach(e -> fields.putIfAbsent(e.getField(), e.getDefaultMessage()));
+            } else {
+                String name = result.getMethodParameter().getParameterName();
+                result.getResolvableErrors().forEach(e ->
+                        fields.putIfAbsent(name == null ? "value" : name, e.getDefaultMessage()));
+            }
+        });
+        return fields.isEmpty()
+                ? reply(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", "请检查填写内容", null, request)
+                : reply(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", "请检查填写内容", Map.of("fields", fields), request);
+    }
+
     @ExceptionHandler({HttpMessageNotReadableException.class, ConstraintViolationException.class,
-            HandlerMethodValidationException.class, MethodArgumentTypeMismatchException.class})
+            MethodArgumentTypeMismatchException.class})
     public ResponseEntity<?> invalid(Exception exception, HttpServletRequest request) {
         return reply(HttpStatus.BAD_REQUEST, "INVALID_ARGUMENT", "请求参数格式不正确", null, request);
     }

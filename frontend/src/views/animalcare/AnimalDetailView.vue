@@ -144,7 +144,9 @@ const cancel = (transfer: TransferItem) => run(`cancel-${transfer.id}`, async ()
 
 const savePublish = () => run('publish', async () => {
   if (publishForm.terms.trim().length < 20) throw new Error('领养条件至少 20 个字')
-  if (!publishForm.publicPhotoIds.length) throw new Error('请选择至少 1 张公开照片')
+  if (publishForm.traits.trim().length < 5) throw new Error('性格观察至少 5 个字')
+  if (publishForm.careNotes.trim().length < 5) throw new Error('照护说明至少 5 个字')
+  if (!publishForm.publicPhotoIds.length) throw new Error('请选择至少 1 张公开照片（没有照片请先上传档案照片）')
   await publishAnimal(id, {
     terms: publishForm.terms, traits: publishForm.traits, careNotes: publishForm.careNotes,
     publicPhotoIds: publishForm.publicPhotoIds,
@@ -320,8 +322,8 @@ onMounted(async () => { await load(); await loadKeepers() })
             <h3>{{ animal.state === 'PAUSED' ? '恢复展示' : '发布或更新领养信息' }}</h3>
             <label>领养条件<textarea v-model="publishForm.terms" rows="4" maxlength="2000" placeholder="住房、绝育、疫苗、回访等要求，至少 20 字"></textarea></label>
             <div class="form-grid">
-              <label>性格观察<input v-model="publishForm.traits" maxlength="500" /></label>
-              <label>照护说明<input v-model="publishForm.careNotes" maxlength="500" /></label>
+              <label>性格观察<input v-model="publishForm.traits" maxlength="500" placeholder="至少 5 个字" /></label>
+              <label>照护说明<input v-model="publishForm.careNotes" maxlength="500" placeholder="至少 5 个字" /></label>
             </div>
             <div class="field-block">
               <span class="field-title">公开照片（从档案照片选择）</span>
