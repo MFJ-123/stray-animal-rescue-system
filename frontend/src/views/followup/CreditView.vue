@@ -37,9 +37,12 @@ async function lookup() {
 const submit = () => action(async () => {
   if (!target.value) throw new Error('请先按账号查询被登记的用户')
   const fact = facts.value.find(item => `${item.sourceType}:${item.sourceId}` === factKey.value)
-  if (!fact) throw new Error('请选择要登记信用的关联事实')
-  pending ??= creditCommand(Number(target.value.id), fact.animalId, fact.adoptionId, fact.sourceType,
-    fact.sourceId, decide.value.basis.trim(), decide.value.decision, target.value.version)
+  if (!fact && factKey.value !== 'none') throw new Error('请选择关联事实；没有对应事实时选“无”')
+  pending ??= fact
+    ? creditCommand(Number(target.value.id), fact.animalId, fact.adoptionId, fact.sourceType,
+      fact.sourceId, decide.value.basis.trim(), decide.value.decision, target.value.version)
+    : creditCommand(Number(target.value.id), 0, 0, 'MANUAL', Date.now(),
+      decide.value.basis.trim(), decide.value.decision, target.value.version)
   const result = await pending.submit()
   notice.value = result.data.reviewRequired ? '同一事实已限制过一次，本次只提示人工复核。' : '信用决定已登记。'
   factKey.value = ''
@@ -97,7 +100,8 @@ onMounted(() => action(async () => { await refreshMe(); mine.value = await loadM
       <label>用户<input :value="`${target.nickname}（#${target.id}，v${target.version}）`" disabled /></label>
       <label>关联事实
         <select v-model="factKey" required>
-          <option value="">{{ facts.length ? '选择该用户的退养单或逾期回访' : '该用户暂无可关联的退养单或回访' }}</option>
+          <option value="">{{ facts.length ? '选择该用户的退养单或回访' : '该用户没有可关联的事实，可选“无”' }}</option>
+          <option value="none">无（不关联具体事实）</option>
           <option v-for="item in facts" :key="`${item.sourceType}:${item.sourceId}`" :value="`${item.sourceType}:${item.sourceId}`">{{ item.label }}</option>
         </select>
       </label>

@@ -22,7 +22,7 @@ public final class FollowUpCommands {
                                 @Size(max = 500) String opinion, @PositiveOrZero long expectedVersion,
                                 @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{8,64}") String requestKey) {}
     /** SAR-SYS-0035 作出资格决定：文档请求字段为 userId、animalId、sourceId、basis、decision、expectedVersion。 */
-    public record CreditRequest(@Positive long userId, @Positive long animalId,
+    public record CreditRequest(@Positive long userId, @PositiveOrZero long animalId,
                                 @PositiveOrZero long adoptionId,
                                 @Pattern(regexp = "|[A-Z][A-Z0-9_]{0,31}") String sourceType,
                                 @Positive long sourceId, @NotBlank @Size(max = 500) String basis,
