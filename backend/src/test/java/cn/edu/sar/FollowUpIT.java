@@ -217,6 +217,16 @@ class FollowUpIT {
         credit.requireEligible(adopter);
     }
 
+    /** 另起一条事实登记“解除”不能解除既有受限：应走复核，否则必须直接拒绝（409 CLEARED_REQUIRES_REVIEW）。 */
+    @Test void clearingOutsideReviewIsRejected() {
+        credit.decide(adoptAdmin, adopter, 4200L, adoptionId, "MANUAL", fact(), "交接后连续两次无法联系", "LIMITED", 0, suffix());
+        assertThatThrownBy(() -> credit.decide(adoptAdmin, adopter, 4200L, adoptionId, "MANUAL", fact(), "换一条事实登记解除", "CLEARED", 0, suffix()))
+            .isInstanceOfSatisfying(BusinessException.class, e -> {
+                assertThat(e.status().value()).isEqualTo(409);
+                assertThat(e.code()).isEqualTo("CLEARED_REQUIRES_REVIEW");
+            });
+    }
+
     /** D 的交接事务：createVisits 加入外层事务；后续步骤抛异常时三条计划一起回滚，重跑才重新生成。 */
     @Test void visitCreationJoinsCallerTransactionAndRollsBackWithIt() {
         long pending = 800000L + new Random().nextInt(99999);

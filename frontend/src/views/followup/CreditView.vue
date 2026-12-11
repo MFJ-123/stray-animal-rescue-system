@@ -10,6 +10,7 @@ const others = ref<CreditDecision[]>([])
 const account = ref('')
 const decide = ref({ animalId: '', adoptionId: '', sourceType: 'RETURN_CASE', sourceId: '', basis: '', decision: 'LIMITED' as 'LIMITED' | 'CLEARED' })
 const review = ref({ id: '', state: 'CLEARED' as 'LIMITED' | 'CLEARED', reason: '' })
+const appeal = ref({ id: '', reason: '' })
 let pending: ReturnType<typeof creditCommand> | ReturnType<typeof creditReviewCommand> | null = null
 
 async function action(work: () => Promise<void>) {
@@ -49,6 +50,13 @@ const submitReview = () => action(async () => {
   notice.value = review.value.state === 'CLEARED' ? '已解除限制，允许重新申请。' : '限制维持不变。'
   review.value = { id: '', state: 'CLEARED', reason: '' }; pending = null; await lookup(); mine.value = await loadMine()
 })
+const submitAppeal = () => action(async () => {
+  if (!appeal.value.id) throw new Error('请选择要申请复核的决定')
+  pending ??= creditReviewCommand(appeal.value.id, 'REVIEW', appeal.value.reason.trim(), currentUser.value?.version ?? 0)
+  await pending.submit()
+  notice.value = '复核申请已提交，等待领养管理员办理。'
+  appeal.value = { id: '', reason: '' }; pending = null; mine.value = await loadMine()
+})
 onMounted(() => action(async () => { await refreshMe(); mine.value = await loadMine() }))
 </script>
 <template>
@@ -61,6 +69,7 @@ onMounted(() => action(async () => { await refreshMe(); mine.value = await loadM
       <div><strong>决定 #{{ item.id }} · {{ creditState(item.state) }}</strong><span v-if="item.reviewRequired" class="module-state">需人工复核</span></div>
       <p class="preserve-text">{{ item.reason }}</p>
       <small>依据事件 #{{ item.eventId }} · {{ dueText(item.createdAt) }}{{ item.parentId ? ` · 复核原决定 #${item.parentId}` : '' }}</small>
+      <div v-if="item.state === 'LIMITED'"><button class="secondary-button" :disabled="busy" @click="appeal = { id: item.id, reason: '' }">申请复核</button></div>
     </article>
   </section>
   <section v-if="hasRole('ADOPTION_ADMIN')" class="form-panel"><h2>查询他人信用</h2>
@@ -89,6 +98,14 @@ onMounted(() => action(async () => { await refreshMe(); mine.value = await loadM
       <label>判断依据<textarea v-model="decide.basis" required maxlength="500" rows="3" /></label>
       <label>结论<select v-model="decide.decision"><option value="LIMITED">限制领养资格</option><option value="CLEARED">解除限制</option></select></label>
       <button class="primary-button" :disabled="busy">提交决定</button>
+    </form>
+  </section>
+  <section v-if="appeal.id" v-reveal="appeal.id" class="form-panel" aria-label="申请复核">
+    <h2>申请复核 · 决定 #{{ appeal.id }}</h2>
+    <p class="field-help">复核由领养管理员办理，结果会写回这条决定所在的事件链，不需要重新登记一条解除。</p>
+    <form @submit.prevent="submitAppeal">
+      <label>复核说明<textarea v-model="appeal.reason" required minlength="2" maxlength="500" rows="3" placeholder="例如：限制已经按要求整改，请复核。" /></label>
+      <button class="primary-button" :disabled="busy">提交复核申请</button>
     </form>
   </section>
   <section v-if="review.id" v-reveal="review.id" class="form-panel" aria-label="办理复核">

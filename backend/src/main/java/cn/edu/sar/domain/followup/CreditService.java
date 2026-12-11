@@ -48,6 +48,11 @@ public class CreditService {
             if (prior.parentId() == null && decision.equals("LIMITED") && prior.state().equals("REVIEW"))
                 throw new BusinessException(HttpStatus.CONFLICT, "DECISION_PENDING_REVIEW", "该事实的限制决定正在人工复核");
         }
+        // 解除只能回到产生限制的那条事件链上办理：新登记一条“解除”不会影响别的受限事实，提示走复核。
+        boolean sameChainLimited = existing.stream().anyMatch(prior -> prior.parentId() == null && prior.state().equals("LIMITED"));
+        if (decision.equals("CLEARED") && !sameChainLimited && repo.hasUnresolvedLimit(userId))
+            throw new BusinessException(HttpStatus.CONFLICT, "CLEARED_REQUIRES_REVIEW",
+                "该账户仍有一条未解除的限制，请到“我的信用”里对该决定申请复核，由管理员办理解除");
         boolean second = decision.equals("LIMITED") && repo.countLimited(userId) >= 1;
         String state = second ? "REVIEW" : decision;
         long id = repo.insertDecision(eventId, userId, actor, null, state, basis, now);
